@@ -1,0 +1,238 @@
+@import "tailwindcss";
+
+@theme {
+  /* ── Shell: the dark chrome (header, footer, deep sections) ── */
+  --color-shell: #05070a;
+  --color-shell-2: #17191b;
+
+  /* ── Navy: hero and feature bands ── */
+  --color-navy-950: #041026;
+  --color-navy-900: #061c42;
+  --color-navy-800: #0a2550;
+  --color-navy-700: #0f3266;
+  --color-navy-600: #164080;
+
+  /* ── Brand blue: the single accent colour ── */
+  --color-brand-50: #eff6fd;
+  --color-brand-100: #d6e9fb;
+  --color-brand-200: #aed3f6;
+  --color-brand-300: #79caff;
+  --color-brand-400: #38bdf8;
+  --color-brand-500: #0c87ee;
+  --color-brand-600: #0867c9;
+  --color-brand-700: #0a56a5;
+  --color-brand-800: #0b447f;
+
+  /* ── Accent: a lighter blue for marks, rules and eyebrows on dark ── */
+  --color-accent-50: #eff8ff;
+  --color-accent-100: #d5edff;
+  --color-accent-200: #a8dcff;
+  --color-accent-300: #79caff;
+  --color-accent-400: #38bdf8;
+  --color-accent-500: #10aaf8;
+  --color-accent-600: #0c87ee;
+
+  /* ── Text ── */
+  --color-ink-900: #0d1520;
+  --color-ink-800: #1b2634;
+  --color-ink-700: #34414f;
+  --color-ink-500: #5c6875;
+  --color-ink-400: #7d8794;
+  --color-ink-300: #a6aeb9;
+
+  /* ── Surfaces ── */
+  --color-canvas: #f5f7fa;
+  --color-canvas-2: #edf1f6;
+  --color-line: #e2e7ee;
+  --color-line-strong: #ccd4df;
+
+  /* ── Type: one family, differentiated by weight and tracking only ── */
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  /* ── Radius: restrained, closer to corporate than to consumer ── */
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 9px;
+  --radius-xl: 12px;
+  --radius-2xl: 14px;
+
+  /* ── Elevation ── */
+  --shadow-card: 0 1px 2px rgba(6, 28, 66, .05), 0 6px 18px -10px rgba(6, 28, 66, .16);
+  --shadow-lift: 0 2px 4px rgba(6, 28, 66, .06), 0 16px 34px -18px rgba(6, 28, 66, .28);
+  --shadow-pop: 0 4px 8px rgba(4, 16, 38, .07), 0 28px 56px -26px rgba(4, 16, 38, .4);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-line);
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    /* Clears the fixed header on an in-page jump. The header is 71px on
+       phones and 80px once the utility bar has collapsed on desktop. */
+    scroll-padding-top: 88px;
+  }
+
+  @media (min-width: 1024px) {
+    html {
+      scroll-padding-top: 100px;
+    }
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink-800);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+
+  /* Headings differ from body by weight and tracking, never by family. */
+  h1, h2, h3, h4 {
+    color: var(--color-ink-900);
+    font-weight: 600;
+    letter-spacing: -0.032em;
+    text-wrap: balance;
+  }
+
+  h1 { line-height: 1.06; }
+  h2 { line-height: 1.12; }
+  h3, h4 { letter-spacing: -0.02em; line-height: 1.25; }
+
+  p { text-wrap: pretty; }
+
+  ::selection {
+    background: var(--color-brand-600);
+    color: #fff;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 3px;
+    border-radius: 3px;
+  }
+}
+
+@layer components {
+  .container-site {
+    width: 100%;
+    margin-inline: auto;
+    /* A flat 1320px cap left 300px of dead margin on each side of a 1920
+       monitor. The measure now keeps growing with the screen, but not all the
+       way: past about 1760px a paragraph stops being comfortable to read. The
+       clamp is fluid rather than stepped so there is no jump mid-resize, and
+       below 1600px it resolves to the original 1320. */
+    max-width: clamp(1320px, 82.5vw, 1760px);
+    /* env() keeps the gutter clear of the notch when a phone is held
+       sideways; it resolves to 0 everywhere else. */
+    padding-left: max(clamp(1.25rem, 4.5vw, 4.5rem), env(safe-area-inset-left));
+    padding-right: max(clamp(1.25rem, 4.5vw, 4.5rem), env(safe-area-inset-right));
+  }
+
+  /* The hero fills the screen without ever forcing a phone held sideways to
+     scroll through a 620px band before it reaches the first real section. */
+  .hero-min {
+    min-height: min(max(620px, 84svh), 100svh);
+  }
+
+  /* Pins a side column, but only where the screen is tall enough to show the
+     whole thing. On a short laptop a pinned column taller than the viewport
+     hides its own last card, which is worse than not pinning at all. */
+  @media (min-width: 1024px) and (min-height: 1000px) {
+    .pin-tall {
+      position: sticky;
+      top: 7rem;
+      align-self: start;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .hero-min {
+      min-height: min(max(680px, 88svh), 100svh);
+    }
+  }
+
+  /* One eyebrow treatment across the whole site: a rule, then caps. */
+  .eyebrow {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.17em;
+    text-transform: uppercase;
+    color: var(--color-brand-600);
+  }
+
+  .eyebrow-onDark { color: var(--color-accent-300); }
+
+  /* The blue bar that sits above a heading, as on the original hero. */
+  .rule {
+    display: block;
+    width: 74px;
+    height: 8px;
+    background: var(--color-accent-500);
+  }
+
+  .rule-sm { width: 52px; height: 5px; }
+
+  .bg-grid {
+    background-image:
+      linear-gradient(rgba(255, 255, 255, .04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, .04) 1px, transparent 1px);
+    background-size: 72px 72px;
+  }
+
+  .bg-dots {
+    background-image: radial-gradient(var(--color-line-strong) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+}
+
+/* ── Short viewports: a phone held sideways ─────────────────────────────────
+   Roughly 360px of height is left after the browser chrome, so the generous
+   vertical rhythm is trimmed and the drawer tightens up. The two hero bands
+   keep their own padding because it is what clears the fixed header. */
+@media (orientation: landscape) and (max-height: 520px) {
+  main > section:not(.hero-min):not(.page-hero) {
+    padding-block: 3rem;
+  }
+
+  /* Only the link list scrolls, so the Book a Session button and the phone
+     number stay on screen instead of falling below the fold. */
+  .drawer-tight nav {
+    margin-top: 1rem;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+  }
+
+  .drawer-tight nav a {
+    padding-block: 0.6rem;
+    font-size: 1rem;
+  }
+
+  .drawer-tight .drawer-foot {
+    margin-top: 0;
+    padding-top: 1rem;
+  }
+}
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.animate-marquee { animation: marquee 42s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee { animation: none; }
+  html { scroll-behavior: auto; }
+}

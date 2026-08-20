@@ -1,0 +1,402 @@
+/**
+ * Every string on the marketing pages lives here so copy edits never require
+ * touching a component. Sourced from "Site Content.docx".
+ */
+
+export const heroSlides = [
+  {
+    image: "/images/hero-students-v3.png",
+    eyebrow: "CIMA · Certificate to Strategic Level",
+    title: "Master Commerce, Accounting & Finance",
+    accent: "with an International Finance Leader",
+    copy: "One-to-one professional coaching for university students, CIMA candidates and future finance professionals.",
+  },
+  {
+    image: "/images/hero-professionals-v3.png",
+    eyebrow: "20+ Years of Industry Leadership",
+    title: "Learn from someone who has solved",
+    accent: "real business problems",
+    copy: "Move beyond passing exams, understand concepts, apply them commercially and build genuine professional confidence.",
+  },
+  {
+    image: "/images/hero-pathway-v3.png",
+    eyebrow: "Online across NZ · AU · LK",
+    title: "Your pathway to a global",
+    accent: "business career",
+    copy: "Personalised study plans, real business examples and exam technique, tailored to your syllabus and your pace.",
+  },
+] as const;
+
+export const heroChecklist = [
+  "University Commerce Subjects",
+  "CIMA Certificate to Strategic",
+  "Case Study Preparation",
+  "Accounting & Finance",
+  "Economics",
+  "Business Management",
+  "Assignment & Research Guidance",
+  "Career Mentoring",
+] as const;
+
+export const credentials = [
+  "Fellow CPA Australia (FCPA)",
+  "Fellow Chartered Management Accountant (FCMA)",
+  "Chartered Global Management Accountant (CGMA)",
+  "MBA (Distinction)",
+  "International Finance Executive",
+  "Corporate Sustainability Professional",
+  "20+ Years Industry Experience",
+] as const;
+
+export const stats = [
+  { value: 20, suffix: "+", label: "Years of international finance leadership" },
+  { value: 3, suffix: "", label: "Countries served: NZ, Australia and Sri Lanka" },
+  { value: 4, suffix: "", label: "CIMA levels covered, Certificate to Strategic" },
+  { value: 1, suffix: ":1", label: "Personalised one-to-one coaching" },
+] as const;
+
+export const whyChoose = [
+  {
+    icon: "user-round-cog",
+    title: "Personalised Learning",
+    copy: "Every lesson is customised to the student's level, syllabus and learning style.",
+  },
+  {
+    icon: "briefcase-business",
+    title: "Real Industry Experience",
+    copy: "Learn from someone who has solved real business problems across multinational organisations.",
+  },
+  {
+    icon: "calendar-clock",
+    title: "Flexible Schedule",
+    copy: "Evening and weekend sessions available across three time zones.",
+  },
+  {
+    icon: "monitor-play",
+    title: "Online Learning",
+    copy: "Attend from anywhere, all sessions are delivered live and online.",
+  },
+  {
+    icon: "globe-2",
+    title: "International Perspective",
+    copy: "Global accounting practice explained with practical, workplace-grounded examples.",
+  },
+  {
+    icon: "compass",
+    title: "Career Guidance",
+    copy: "Beyond exams, mentoring that prepares you for your future finance career.",
+  },
+] as const;
+
+export const learningInclusions = [
+  "Concept Explanation",
+  "Real Business Examples",
+  "Practice Questions",
+  "Exam Techniques",
+  "Individual Feedback",
+  "Progress Tracking",
+  "Study Plans",
+  "Homework Support",
+  "Assignment Guidance",
+] as const;
+
+export const journey = [
+  {
+    step: "01",
+    title: "Book a Discovery Session",
+    copy: "A short introductory conversation about your subject, syllabus and goals.",
+  },
+  {
+    step: "02",
+    title: "Learning Assessment",
+    copy: "We identify current understanding, gaps and the areas that need most support.",
+  },
+  {
+    step: "03",
+    title: "Personal Study Plan",
+    copy: "A structured plan mapped to your university or CIMA examination timeline.",
+  },
+  {
+    step: "04",
+    title: "Weekly Coaching",
+    copy: "Live one-to-one sessions with worked examples, practice and feedback.",
+  },
+  {
+    step: "05",
+    title: "Exam Preparation",
+    copy: "Answer planning, time management, past questions and examination technique.",
+  },
+  {
+    step: "06",
+    title: "Academic Success",
+    copy: "Stronger understanding, better answers and real confidence going into the exam.",
+  },
+] as const;
+
+export const courseGroups = [
+  {
+    id: "university",
+    label: "University Commerce",
+    tagline: "Bachelor of Commerce · Bachelor of Business · MBA",
+    blurb:
+      "Subject-by-subject coaching aligned to your university syllabus, assessment briefs and examination format.",
+    columns: [
+      {
+        heading: "Core Subjects",
+        items: [
+          "Financial Accounting",
+          "Management Accounting",
+          "Economics",
+          "Business Finance",
+          "Corporate Finance",
+        ],
+      },
+      {
+        heading: "Advanced & Applied",
+        items: ["Auditing", "Business Statistics", "Business Strategy", "Research Methods"],
+      },
+      {
+        heading: "Academic Support",
+        items: ["Assignments", "Exam Preparation", "Research Guidance", "Study Planning"],
+      },
+    ],
+  },
+  {
+    id: "cima",
+    label: "CIMA",
+    tagline: "Certificate · Operational · Management · Strategic",
+    blurb:
+      "Complete CIMA coverage including objective tests and full case study preparation with examiner-style feedback.",
+    columns: [
+      {
+        heading: "Certificate Level",
+        items: [
+          "Business Economics",
+          "Management Accounting",
+          "Financial Accounting",
+          "Business Law",
+        ],
+      },
+      {
+        heading: "Operational & Management",
+        items: ["E1 · P1 · F1", "Operational Case Study", "E2 · P2 · F2", "Management Case Study"],
+      },
+      {
+        heading: "Strategic Level",
+        items: ["E3 · P3 · F3", "Strategic Case Study", "Answer Structuring", "Time Management"],
+      },
+    ],
+  },
+  {
+    id: "professional",
+    label: "Professional Development",
+    tagline: "For graduates and working professionals",
+    blurb:
+      "Practical skills coaching for students stepping into finance roles, built from two decades of executive experience.",
+    columns: [
+      {
+        heading: "Career",
+        items: ["Career Coaching", "Interview Preparation", "CV & Profile Review"],
+      },
+      {
+        heading: "Technical",
+        items: ["Corporate Finance Skills", "Financial Modelling", "Commercial Analysis"],
+      },
+      {
+        heading: "Communication",
+        items: ["Presentation Skills", "Business Writing", "Stakeholder Reporting"],
+      },
+    ],
+  },
+] as const;
+
+export type Testimonial = {
+  id: string;
+  quote: string;
+  body: string;
+  name: string;
+  role: string;
+  country: "New Zealand" | "Australia" | "Sri Lanka";
+  flag: string;
+  initials: string;
+  tags: string[];
+};
+
+export const testimonials: Testimonial[] = [
+  {
+    id: "t1",
+    quote: "Complex topics became much easier to understand.",
+    body: "Jayanath explains accounting and finance concepts in a practical and easy-to-understand way. His real-world examples helped me understand topics that I had previously found difficult. The sessions were well structured, supportive and focused on my individual learning needs.",
+    name: "University Accounting Student",
+    role: "Bachelor of Commerce",
+    country: "New Zealand",
+    flag: "/images/flags/new-zealand.png",
+    initials: "NZ",
+    tags: ["University", "Accounting"],
+  },
+  {
+    id: "t2",
+    quote: "The coaching gave me confidence for my CIMA exams.",
+    body: "The one-to-one sessions helped me improve both my technical knowledge and exam technique. Jayanath identified the areas where I needed more support and created a clear study plan. His professional experience added practical value beyond the textbook.",
+    name: "CIMA Student",
+    role: "Management Level",
+    country: "Australia",
+    flag: "/images/flags/australia.png",
+    initials: "AU",
+    tags: ["CIMA", "Finance"],
+  },
+  {
+    id: "t3",
+    quote: "Very professional, patient and supportive.",
+    body: "Jayanath is a patient and encouraging tutor who takes time to explain each topic clearly. He made sure I understood the concepts before moving forward. I especially appreciated the practice questions, feedback and revision support.",
+    name: "Commerce Student",
+    role: "Undergraduate",
+    country: "Sri Lanka",
+    flag: "/images/flags/sri-lanka.png",
+    initials: "LK",
+    tags: ["University", "Accounting"],
+  },
+  {
+    id: "t4",
+    quote: "Excellent support for assignments and exam preparation.",
+    body: "The guidance I received helped me organise my ideas, understand the subject requirements and improve the quality of my academic work. The sessions also helped me prepare more effectively for examinations.",
+    name: "Bachelor of Business Student",
+    role: "Second Year",
+    country: "New Zealand",
+    flag: "/images/flags/new-zealand.png",
+    initials: "NZ",
+    tags: ["University", "Finance"],
+  },
+  {
+    id: "t5",
+    quote: "Learning from an experienced finance professional made a difference.",
+    body: "The lessons included practical examples from real organisations, which made the subject more interesting and relevant. I gained a better understanding of how accounting and finance concepts are applied in the workplace.",
+    name: "Finance Student",
+    role: "Bachelor of Business",
+    country: "Australia",
+    flag: "/images/flags/australia.png",
+    initials: "AU",
+    tags: ["Finance", "University"],
+  },
+  {
+    id: "t6",
+    quote: "The case study preparation was highly valuable.",
+    body: "The CIMA case study coaching helped me improve my answer structure, time management and ability to connect technical knowledge with the business scenario. The personalised feedback was especially useful.",
+    name: "CIMA Case Study Student",
+    role: "Strategic Level",
+    country: "Sri Lanka",
+    flag: "/images/flags/sri-lanka.png",
+    initials: "LK",
+    tags: ["CIMA", "Case Study"],
+  },
+];
+
+export const testimonialFilters = [
+  "All",
+  "CIMA",
+  "University",
+  "Accounting",
+  "Finance",
+  "Case Study",
+] as const;
+
+export const successStories = [
+  {
+    title: "From Confusion to Confidence",
+    challenge:
+      "The student was struggling to understand management accounting concepts and lacked confidence in answering examination questions.",
+    support:
+      "We developed a personalised study plan covering key concepts, worked examples, practice questions and examination techniques.",
+    result:
+      "The student developed a stronger understanding of the subject, improved question-answering skills and approached the examination with greater confidence.",
+  },
+  {
+    title: "Building Better Case Study Skills",
+    challenge:
+      "The student understood the technical content but found it difficult to apply knowledge effectively in a CIMA case study examination.",
+    support:
+      "Sessions focused on analysing the case organisation, identifying key business issues, structuring professional answers and managing examination time.",
+    result:
+      "The student improved the relevance, structure and commercial focus of their answers.",
+  },
+  {
+    title: "Improving Academic Performance",
+    challenge:
+      "A university student needed support with financial accounting, assignment planning and examination preparation.",
+    support:
+      "We reviewed difficult concepts, created a study timetable and practised questions based on the student's university syllabus.",
+    result:
+      "The student became more organised, improved subject understanding and gained confidence in completing assessments.",
+  },
+] as const;
+
+export const studentValues = [
+  {
+    title: "Personalised Attention",
+    copy: "Every session is tailored to the student's syllabus, learning style and academic goals.",
+  },
+  {
+    title: "Clear Explanations",
+    copy: "Difficult concepts are explained using simple language, step-by-step methods and practical examples.",
+  },
+  {
+    title: "Professional Experience",
+    copy: "More than 20 years of international finance, accounting, operations and leadership experience.",
+  },
+  {
+    title: "Practical Exam Support",
+    copy: "Practice questions, answer planning, time management and examination techniques.",
+  },
+  {
+    title: "Flexible Online Learning",
+    copy: "Attend online from New Zealand, Australia, Sri Lanka and other locations.",
+  },
+] as const;
+
+export const faqs = [
+  {
+    q: "Do you teach online?",
+    a: "Yes. All sessions are conducted online over video, so you can attend from anywhere with a stable connection.",
+  },
+  {
+    q: "Which countries do you teach?",
+    a: "Students from New Zealand, Australia and Sri Lanka are welcome, session times are scheduled in your local time zone.",
+  },
+  {
+    q: "Do you teach groups and individuals?",
+    a: "Both. Personalised one-to-one coaching is the core offering, and small group sessions can be arranged on request.",
+  },
+  {
+    q: "Can you help with assignments?",
+    a: "Yes. Guidance covers understanding the brief, planning your structure, research direction and academic writing quality, always within academic integrity guidelines.",
+  },
+  {
+    q: "Which universities do you support?",
+    a: "Most universities offering Commerce, Accounting and Business programmes. Coaching is mapped directly to your own course outline and assessment format.",
+  },
+  {
+    q: "Can you help with CIMA Case Study exams?",
+    a: "Yes, complete preparation including pre-seen analysis, answer structuring, commercial focus, time management and examination technique.",
+  },
+] as const;
+
+export const resources = [
+  { title: "Free Study Notes", copy: "Concise summaries for core accounting and finance topics.", icon: "notebook-pen", status: "Available" },
+  { title: "Exam Tips", copy: "Answer planning, timing and marker-focused technique.", icon: "target", status: "Available" },
+  { title: "Accounting Articles", copy: "Practical explanations of standards and treatments.", icon: "file-text", status: "Available" },
+  { title: "Business News", copy: "Current events framed for commerce students.", icon: "newspaper", status: "Available" },
+  { title: "CIMA Insights", copy: "Level-by-level guidance and case study briefings.", icon: "graduation-cap", status: "Available" },
+  { title: "Finance Career Advice", copy: "Routes into audit, FP&A, treasury and business partnering.", icon: "briefcase-business", status: "Available" },
+  { title: "ESG & Sustainability", copy: "Corporate sustainability reporting explained simply.", icon: "leaf", status: "Available" },
+  { title: "University Success Tips", copy: "Study systems that hold up through assessment season.", icon: "lightbulb", status: "Available" },
+  { title: "Practice Questions", copy: "Question banks with worked solutions and feedback.", icon: "list-checks", status: "Available" },
+  { title: "Downloadable Templates", copy: "Study planners, answer plans and revision trackers.", icon: "download", status: "Coming soon" },
+  { title: "YouTube Lessons", copy: "Short recorded explanations of high-difficulty topics.", icon: "youtube", status: "Coming soon" },
+] as const;
+
+export const aboutParagraphs = [
+  "I am an international finance professional with over two decades of experience in accounting, finance, business operations, sustainability, governance and corporate leadership.",
+  "Throughout my career I have worked with multinational organisations across several countries while mentoring university and professional accounting students.",
+  "My passion is helping students understand difficult concepts through practical business examples rather than memorising textbook theories.",
+  "Whether you are preparing for university examinations, professional qualifications or your future finance career, my goal is to help you achieve your full potential.",
+] as const;

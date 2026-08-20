@@ -1,0 +1,207 @@
+import Image from "next/image";
+import Link from "next/link";
+import { Mail, MapPin, Phone } from "lucide-react";
+import { FacebookIcon, LinkedinIcon, YoutubeIcon } from "@/components/ui/brand-icons";
+import { nav, regions, site } from "@/lib/site";
+import { Arrow } from "@/components/ui/button";
+
+const quickLinks = nav.filter((n) => n.href !== "/");
+
+const programmes = [
+  { label: "University Commerce", href: "/courses#university" },
+  { label: "CIMA Certificate to Strategic", href: "/courses#cima" },
+  { label: "Case Study Preparation", href: "/courses#cima" },
+  { label: "Professional Development", href: "/courses#professional" },
+  { label: "Assignment & Research Guidance", href: "/courses#university" },
+];
+
+export function SiteFooter() {
+  return (
+    <footer className="bg-shell-2 text-white">
+      <div className="container-site">
+        {/* Newsletter */}
+        <div className="grid gap-8 border-b border-white/10 py-14 lg:grid-cols-[1.1fr_1fr] lg:items-center lg:gap-16">
+          <div>
+            <span className="rule rule-sm" />
+            <h2 className="mt-5 text-[clamp(1.5rem,2.4vw,2rem)] text-white">
+              Study notes, exam tips and CIMA insights, straight to your inbox.
+            </h2>
+          </div>
+          <form className="flex w-full flex-col gap-3 sm:flex-row">
+            <label htmlFor="footer-email" className="sr-only">
+              Email address
+            </label>
+            <input
+              id="footer-email"
+              type="email"
+              required
+              placeholder="you@example.com"
+              /* flex-1 is held back to sm on purpose: the form is a column
+                 below that, where flex-1 would size the input's HEIGHT from a
+                 zero basis and collapse the field to a 23px sliver. */
+              className="h-[52px] w-full min-w-0 rounded-[6px] border border-white/15 bg-white/5 px-5 text-base text-white placeholder:text-white/35 transition-colors focus:border-accent-400 focus:outline-none sm:flex-1 sm:text-sm"
+            />
+            <button
+              type="submit"
+              className="group inline-flex h-[52px] items-center justify-center gap-3 rounded-[6px] bg-brand-600 px-7 text-sm font-semibold text-white transition-colors hover:bg-brand-500"
+            >
+              Subscribe <Arrow />
+            </button>
+          </form>
+        </div>
+
+        {/* Columns */}
+        <div className="grid gap-12 py-16 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1.2fr]">
+          <div>
+            <div className="flex flex-col leading-none">
+              <span className="text-[1.3rem] font-semibold tracking-[-0.03em]">
+                Finance Academy
+              </span>
+              <span className="mt-2 text-[0.5625rem] font-bold uppercase tracking-[0.24em] text-accent-300/75">
+                by Jayanath Perera
+              </span>
+            </div>
+            <p className="mt-6 max-w-sm text-[0.85rem] leading-[1.75] text-[#9ea8b3]">
+              Professional one-to-one coaching in Commerce, Accounting, Finance and CIMA, led by an
+              international finance executive with more than 20 years of industry experience.
+            </p>
+            <p className="mt-6 inline-flex border border-white/18 px-3 py-2.5 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-accent-300">
+              FCPA · FCMA · CGMA · MBA
+            </p>
+            <div className="mt-6 flex flex-wrap gap-2">
+              {regions.map((r) => (
+                <span
+                  key={r.name}
+                  className="flex items-center gap-2 border border-white/12 px-3 py-1.5 text-[0.7rem] font-medium text-white/70"
+                >
+                  <Image
+                    src={r.flag}
+                    alt=""
+                    width={18}
+                    height={13}
+                    className="h-3 w-4 object-cover"
+                  />
+                  {r.name}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <FooterCol title="Quick Links">
+            {quickLinks.map((l) => (
+              <FooterLink key={l.href} href={l.href}>
+                {l.label}
+              </FooterLink>
+            ))}
+            <FooterLink href="/book">Book a Session</FooterLink>
+          </FooterCol>
+
+          <FooterCol title="Programmes">
+            {programmes.map((l) => (
+              <FooterLink key={l.label} href={l.href}>
+                {l.label}
+              </FooterLink>
+            ))}
+          </FooterCol>
+
+          <FooterCol title="Get in Touch">
+            <li>
+              <a
+                href={`mailto:${site.email}`}
+                className="flex items-start gap-3 text-[#c9d0d7] transition-colors hover:text-accent-400"
+              >
+                <Mail className="mt-0.5 size-4 shrink-0 text-accent-400" />
+                {site.email}
+              </a>
+            </li>
+            <li>
+              <a
+                href={`tel:${site.phone.replace(/\s/g, "")}`}
+                className="flex items-start gap-3 text-[#c9d0d7] transition-colors hover:text-accent-400"
+              >
+                <Phone className="mt-0.5 size-4 shrink-0 text-accent-400" />
+                {site.phone}
+              </a>
+            </li>
+            <li className="flex items-start gap-3 text-[#c9d0d7]">
+              <MapPin className="mt-0.5 size-4 shrink-0 text-accent-400" />
+              <span>
+                {site.location}
+                <span className="mt-1 block text-[0.8rem] text-[#8b949e]">
+                  Available online worldwide
+                </span>
+              </span>
+            </li>
+            <li className="flex gap-2.5 pt-3">
+              <Social href={site.socials.linkedin} label="LinkedIn">
+                <LinkedinIcon className="size-4" />
+              </Social>
+              <Social href={site.socials.facebook} label="Facebook">
+                <FacebookIcon className="size-4" />
+              </Social>
+              <Social href={site.socials.youtube} label="YouTube, coming soon">
+                <YoutubeIcon className="size-4" />
+              </Social>
+            </li>
+          </FooterCol>
+        </div>
+
+        <div className="flex flex-col gap-4 border-t border-white/14 py-7 text-[0.75rem] text-[#747e87] sm:flex-row sm:items-center sm:justify-between">
+          <p>Copyright © {new Date().getFullYear()} Finance Academy by Jayanath Perera.</p>
+          <p className="flex items-center gap-6">
+            <Link href="/contact" className="transition-colors hover:text-white/85">
+              Privacy Policy
+            </Link>
+            <Link href="/contact" className="transition-colors hover:text-white/85">
+              Terms &amp; Conditions
+            </Link>
+          </p>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+function FooterCol({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <h3 className="text-[1.05rem] font-semibold text-white">{title}</h3>
+      <ul className="mt-4 space-y-1.5 text-[0.85rem]">{children}</ul>
+    </div>
+  );
+}
+
+function FooterLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <li>
+      <Link
+        href={href}
+        className="inline-block py-2 text-[#c9d0d7] transition-colors hover:text-accent-400"
+      >
+        {children}
+      </Link>
+    </li>
+  );
+}
+
+function Social({
+  href,
+  label,
+  children,
+}: {
+  href: string;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <a
+      href={href}
+      aria-label={label}
+      target="_blank"
+      rel="noreferrer"
+      className="grid size-10 place-items-center border border-white/15 text-white/65 transition-colors hover:border-brand-500 hover:bg-brand-600 hover:text-white"
+    >
+      {children}
+    </a>
+  );
+}
