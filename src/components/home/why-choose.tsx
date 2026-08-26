@@ -43,7 +43,7 @@ export function WhyChoose() {
               <Reveal key={item.title} delay={i * 0.06}>
                 <article className="group relative h-full overflow-hidden rounded-2xl border border-line bg-white p-7 transition-all duration-500 ease-[cubic-bezier(.16,1,.3,1)] hover:-translate-y-1.5 hover:border-brand-200 hover:shadow-[var(--shadow-lift)]">
                   <span className="pointer-events-none absolute -right-10 -top-10 size-28 rounded-full bg-brand-50 opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
-                  <span className="relative grid size-12 place-items-center rounded-xl bg-navy-800 text-accent-300 transition-transform duration-500 group-hover:scale-105">
+                  <span className="relative grid size-12 place-items-center rounded-xl bg-pine-800 text-accent-300 transition-transform duration-500 group-hover:scale-105">
                     <Icon className="size-5" />
                   </span>
                   <h3 className="relative mt-6 text-[1.2rem]">{item.title}</h3>

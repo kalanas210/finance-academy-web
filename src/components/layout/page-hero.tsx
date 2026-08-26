@@ -10,29 +10,30 @@ type Props = {
   children?: ReactNode;
 };
 
-/** Shared navy band at the top of every inner page, below the fixed header. */
+/** Shared warm-paper band at the top of every inner page, below the header. */
 export function PageHero({ eyebrow, title, copy, breadcrumb, children }: Props) {
   return (
-    <section className="page-hero relative overflow-hidden bg-navy-900 pb-16 pt-[104px] lg:pb-20 lg:pt-[156px]">
-      <div className="bg-grid absolute inset-0" />
-      <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(4,16,38,.55),transparent_60%)]" />
+    <section className="page-hero relative overflow-hidden border-b border-line bg-canvas-2 pb-16 pt-[100px] lg:pb-20 lg:pt-[120px]">
+      <div className="bg-dots absolute inset-0 opacity-60" />
+      {/* A quiet wash keeps the left readable while the dots stay visible
+          towards the right of the band. */}
+      <div className="absolute inset-0 bg-[linear-gradient(90deg,var(--color-canvas-2)_20%,rgba(243,241,226,.3)_75%)]" />
 
       <div className="container-site relative">
-        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[0.78rem] text-white/40">
-          <Link href="/" className="transition-colors hover:text-white">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[0.78rem] text-ink-400">
+          <Link href="/" className="transition-colors hover:text-ink-900">
             Home
           </Link>
           <ChevronRight className="size-3.5" />
-          <span className="text-white/70">{breadcrumb}</span>
+          <span className="text-ink-700">{breadcrumb}</span>
         </nav>
 
-        <span className="rule mt-8 block" />
-        <p className="eyebrow eyebrow-onDark mt-5">{eyebrow}</p>
-        <h1 className="mt-4 max-w-3xl text-[clamp(1.75rem,6.4vw,2rem)] text-white sm:text-[clamp(2rem,4.2vw,3.25rem)]">
+        <p className="eyebrow mt-8">{eyebrow}</p>
+        <h1 className="mt-4 max-w-3xl text-[clamp(1.75rem,6.4vw,2rem)] sm:text-[clamp(2rem,4.2vw,3.25rem)]">
           {title}
         </h1>
         {copy ? (
-          <p className="mt-6 max-w-2xl text-[1.0625rem] leading-relaxed text-white/70">{copy}</p>
+          <p className="mt-6 max-w-2xl text-[1.0625rem] leading-relaxed text-ink-500">{copy}</p>
         ) : null}
         {children}
       </div>

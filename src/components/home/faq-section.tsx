@@ -11,7 +11,7 @@ export function FaqSection() {
         <div className="grid gap-12 lg:grid-cols-[.8fr_1.2fr] lg:gap-20">
           <div className="lg:sticky lg:top-28 lg:self-start">
             <Reveal>
-              <span className="grid size-12 place-items-center rounded-xl bg-navy-800 text-accent-300">
+              <span className="grid size-12 place-items-center rounded-xl bg-pine-800 text-accent-300">
                 <MessageCircleQuestion className="size-5" />
               </span>
               <h2 className="mt-6 text-[clamp(1.85rem,3.6vw,2.9rem)] leading-[1.12]">

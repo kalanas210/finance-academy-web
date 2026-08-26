@@ -35,8 +35,8 @@ export function PackageCard({ pkg, selected, onSelect, compact }: Props) {
       {pkg.badge ? (
         <span
           className={cn(
-            "absolute -top-3 left-6 rounded-[5px] px-3 py-1 text-[0.65rem] font-bold uppercase tracking-[0.14em]",
-            pkg.popular ? "bg-accent-500 text-navy-950" : "bg-navy-800 text-white",
+            "absolute -top-3 left-6 rounded-[5px] px-3 py-1 text-[0.72rem] font-bold",
+            pkg.popular ? "bg-accent-500 text-pine-950" : "bg-pine-800 text-white",
           )}
         >
           {pkg.badge}

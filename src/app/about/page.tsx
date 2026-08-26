@@ -30,7 +30,7 @@ export default function AboutPage() {
         eyebrow="Meet your tutor"
         title={
           <>
-            Jayanath Perera, <span className="text-accent-400">FCPA, FCMA, CGMA, MBA</span>
+            Jayanath Perera, <span className="text-brand-600">FCPA, FCMA, CGMA, MBA</span>
           </>
         }
         copy="An international finance professional with over two decades of experience in accounting, finance, business operations, sustainability, governance and corporate leadership."
@@ -54,7 +54,7 @@ export default function AboutPage() {
               </div>
               <div className="mt-6 rounded-2xl border border-line bg-white p-5">
                 <p className="text-lg text-ink-900">{site.tutor}</p>
-                <p className="mt-1.5 text-[0.72rem] font-semibold uppercase tracking-[0.16em] text-brand-600">
+                <p className="mt-1.5 text-[0.8rem] font-semibold text-brand-600">
                   {site.credentials}
                 </p>
                 <p className="mt-4 text-[0.85rem] leading-relaxed text-ink-500">
@@ -87,7 +87,7 @@ export default function AboutPage() {
 
               <Reveal delay={0.14}>
                 <div className="mt-10 rounded-2xl border border-line bg-white p-7">
-                  <p className="flex items-center gap-2.5 text-[0.7rem] font-bold uppercase tracking-[0.18em] text-ink-400">
+                  <p className="flex items-center gap-2.5 text-[0.95rem] font-semibold text-pine-700">
                     <GraduationCap className="size-4 text-brand-500" />
                     Qualifications & standing
                   </p>
@@ -106,7 +106,7 @@ export default function AboutPage() {
                 {expertise.map((e, i) => (
                   <Reveal key={e.title} delay={0.06 * i}>
                     <div className="h-full rounded-2xl border border-line bg-canvas p-6">
-                      <span className="grid size-11 place-items-center rounded-xl bg-navy-800 text-accent-300">
+                      <span className="grid size-11 place-items-center rounded-xl bg-pine-800 text-accent-300">
                         <e.icon className="size-[18px]" />
                       </span>
                       <h3 className="mt-5 text-[1.1rem]">{e.title}</h3>

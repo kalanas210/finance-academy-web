@@ -36,7 +36,7 @@ export function TestimonialGrid() {
               {active ? (
                 <motion.span
                   layoutId="testimonial-filter"
-                  className="absolute inset-0 rounded-full bg-navy-800"
+                  className="absolute inset-0 rounded-full bg-pine-800"
                   transition={{ type: "spring", stiffness: 380, damping: 34 }}
                 />
               ) : (
@@ -87,7 +87,7 @@ export function TestimonialGrid() {
               </div>
 
               <div className="mt-6 flex items-center gap-3.5 border-t border-line pt-5">
-                <span className="grid size-11 shrink-0 place-items-center rounded-full bg-navy-800 font-sans text-[0.75rem] font-bold text-accent-300">
+                <span className="grid size-11 shrink-0 place-items-center rounded-full bg-pine-800 font-sans text-[0.75rem] font-bold text-accent-300">
                   {t.initials}
                 </span>
                 <div className="min-w-0">

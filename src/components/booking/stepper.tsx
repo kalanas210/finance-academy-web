@@ -15,7 +15,7 @@ export function Stepper({ current }: { current: number }) {
       <div className="lg:hidden">
         <div className="flex items-baseline justify-between">
           <p className="text-lg text-ink-900">{STEPS[current]}</p>
-          <p className="text-[0.75rem] font-semibold uppercase tracking-[0.14em] text-ink-400">
+          <p className="text-[0.85rem] font-semibold text-ink-400">
             Step {current + 1} of {STEPS.length}
           </p>
         </div>
@@ -45,7 +45,7 @@ export function Stepper({ current }: { current: number }) {
                 className={cn(
                   "grid size-9 place-items-center rounded-full border-2 bg-white text-[0.8rem] font-bold transition-all duration-400",
                   done && "border-brand-500 bg-brand-500 text-white",
-                  active && "border-navy-800 bg-navy-800 text-white",
+                  active && "border-pine-800 bg-pine-800 text-white",
                   !done && !active && "border-line text-ink-300",
                 )}
               >

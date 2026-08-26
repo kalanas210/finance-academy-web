@@ -44,11 +44,11 @@ export function buildIcs(e: EventInput) {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Finance Academy//Booking//EN",
+    "PRODID:-//Lemon Learning//Booking//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
-    `UID:${e.reference}@financeacademy`,
+    `UID:${e.reference}@lemonlearning`,
     `DTSTAMP:${stampUTC(new Date().toISOString())}`,
     `DTSTART:${stampUTC(e.startISO)}`,
     `DTEND:${stampUTC(e.endISO)}`,

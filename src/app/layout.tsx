@@ -9,21 +9,22 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL(site.url),
   title: {
-    default: `${site.fullName}, CIMA, Commerce & Finance Coaching`,
+    default: `${site.fullName}, Commerce, Accounting & Finance Coaching`,
     template: `%s · ${site.name}`,
   },
   description: site.description,
   keywords: [
-    "CIMA tutor New Zealand",
+    "NCEA Accounting tutor New Zealand",
     "Commerce tutor Auckland",
-    "Accounting tutor Australia",
+    "HSC VCE Accounting tutor Australia",
+    "CIMA tutor New Zealand",
     "Finance coaching Sri Lanka",
     "Online accounting classes",
     "CIMA case study coaching",
   ],
   openGraph: {
     type: "website",
-    title: `${site.fullName}, Professional Finance Coaching`,
+    title: `${site.fullName}, School to Professional Finance Coaching`,
     description: site.description,
     siteName: site.fullName,
   },
@@ -37,7 +38,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#05070a",
+  themeColor: "#fffdf6",
 };
 
 export default function RootLayout({
@@ -48,7 +49,7 @@ export default function RootLayout({
       <body className="antialiased">
         <a
           href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-[6px] focus:bg-navy-900 focus:px-5 focus:py-3 focus:text-sm focus:font-semibold focus:text-white"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-[6px] focus:bg-pine-900 focus:px-5 focus:py-3 focus:text-sm focus:font-semibold focus:text-white"
         >
           Skip to content
         </a>

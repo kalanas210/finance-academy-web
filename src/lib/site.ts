@@ -1,14 +1,14 @@
 export const site = {
-  name: "Finance Academy",
-  fullName: "Finance Academy by Jayanath Perera",
-  short: "FA",
+  name: "Lemon Learning",
+  fullName: "Lemon Learning",
+  short: "LL",
   tutor: "Jayanath Perera",
   credentials: "FCPA | FCMA | CGMA | MBA (Distinction)",
-  tagline: "Let's start the journey again.",
+  tagline: "From the school classroom to a global finance career.",
   description:
-    "One-to-one professional coaching in Commerce, Accounting, Finance and CIMA for university students and future finance professionals across New Zealand, Australia and Sri Lanka.",
-  url: "https://financeacademy.lk",
-  email: "hello@financeacademy.lk",
+    "One-to-one coaching in Commerce, Accounting, Finance and CIMA for school students, university students and future finance professionals across New Zealand, Australia and Sri Lanka.",
+  url: "https://lemonlearning.co.nz",
+  email: "hello@lemonlearning.co.nz",
   phone: "+64 21 000 0000",
   location: "Auckland, New Zealand",
   socials: {

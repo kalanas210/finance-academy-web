@@ -10,10 +10,7 @@ export function Journey() {
           {/* Sticky heading */}
           <div className="lg:sticky lg:top-28 lg:self-start">
             <Reveal>
-              <p className="eyebrow">
-                <span className="inline-block h-px w-6 bg-brand-400" />
-                Student journey
-              </p>
+              <p className="eyebrow">Student journey</p>
               <h2 className="mt-4 text-[clamp(1.85rem,3.6vw,2.9rem)] leading-[1.12]">
                 Six steps from first conversation to{" "}
                 <span className="text-brand-600">academic success</span>
@@ -39,7 +36,7 @@ export function Journey() {
             {journey.map((s, i) => (
               <Reveal key={s.step} delay={i * 0.06}>
                 <li className="group relative flex gap-6 pb-9 last:pb-0">
-                  <span className="relative z-10 grid size-14 shrink-0 place-items-center rounded-2xl border border-line bg-white text-lg font-semibold text-navy-800 shadow-[var(--shadow-card)] transition-all duration-500 group-hover:border-brand-300 group-hover:bg-navy-800 group-hover:text-accent-300">
+                  <span className="relative z-10 grid size-14 shrink-0 place-items-center rounded-2xl border border-line bg-white text-lg font-semibold text-pine-800 shadow-[var(--shadow-card)] transition-all duration-500 group-hover:border-brand-300 group-hover:bg-pine-800 group-hover:text-accent-300">
                     {s.step}
                   </span>
                   <div className="pt-1.5">

@@ -1,5 +1,4 @@
 import { Hero } from "@/components/home/hero";
-import { CredentialMarquee } from "@/components/home/credential-marquee";
 import { WhyLearn } from "@/components/home/why-learn";
 import { CoursesTabs } from "@/components/home/courses-tabs";
 import { LearningMethod } from "@/components/home/learning-method";
@@ -14,7 +13,6 @@ export default function HomePage() {
   return (
     <>
       <Hero />
-      <CredentialMarquee />
       <WhyLearn />
       <CoursesTabs />
       <LearningMethod />

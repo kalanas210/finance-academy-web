@@ -3,31 +3,52 @@
  * touching a component. Sourced from "Site Content.docx".
  */
 
+/**
+ * The hero tells one story in four chapters: the same coaching, followed from
+ * the school classroom all the way into a finance career. `stage` labels the
+ * journey line under the headline; `tag` and `scope` fill the slide chip.
+ */
 export const heroSlides = [
   {
-    image: "/images/hero-students-v3.png",
-    eyebrow: "CIMA · Certificate to Strategic Level",
+    stage: "School",
+    image: "/images/hero-school.jpg",
+    tag: "School Years 9 to 13",
+    scope: "NCEA · HSC · VCE",
+    title: "Strong foundations start",
+    accent: "in the school classroom",
+    copy: "Friendly one-to-one coaching in Commerce, Accounting, Economics and Business Studies for school students across New Zealand and Australia.",
+  },
+  {
+    stage: "University",
+    image: "/images/hero-university.jpg",
+    tag: "University & Higher Education",
+    scope: "BCom · BBus · MBA",
     title: "Master Commerce, Accounting & Finance",
-    accent: "with an International Finance Leader",
-    copy: "One-to-one professional coaching for university students, CIMA candidates and future finance professionals.",
+    accent: "at university level",
+    copy: "Subject-by-subject coaching mapped to your own degree, from first-year fundamentals through to final-year corporate finance.",
   },
   {
-    image: "/images/hero-professionals-v3.png",
-    eyebrow: "20+ Years of Industry Leadership",
-    title: "Learn from someone who has solved",
-    accent: "real business problems",
-    copy: "Move beyond passing exams, understand concepts, apply them commercially and build genuine professional confidence.",
+    stage: "Professional",
+    image: "/images/hero-professional.jpg",
+    tag: "Professional Qualification",
+    scope: "CIMA Certificate to Strategic",
+    title: "Earn your professional qualification",
+    accent: "with an international finance leader",
+    copy: "Complete CIMA preparation, from objective tests to full case study coaching, guided by 20+ years of real industry experience.",
   },
   {
-    image: "/images/hero-pathway-v3.png",
-    eyebrow: "Online across NZ · AU · LK",
-    title: "Your pathway to a global",
-    accent: "business career",
-    copy: "Personalised study plans, real business examples and exam technique, tailored to your syllabus and your pace.",
+    stage: "Career",
+    image: "/images/hero-career.jpg",
+    tag: "Career & Leadership",
+    scope: "Mentoring by a finance executive",
+    title: "Step into a global business career",
+    accent: "with real confidence",
+    copy: "Career mentoring, interview preparation and practical skills coaching from someone who has solved real business problems.",
   },
 ] as const;
 
 export const heroChecklist = [
+  "School Commerce & Accounting (NCEA · HSC · VCE)",
   "University Commerce Subjects",
   "CIMA Certificate to Strategic",
   "Case Study Preparation",
@@ -51,7 +72,7 @@ export const credentials = [
 export const stats = [
   { value: 20, suffix: "+", label: "Years of international finance leadership" },
   { value: 3, suffix: "", label: "Countries served: NZ, Australia and Sri Lanka" },
-  { value: 4, suffix: "", label: "CIMA levels covered, Certificate to Strategic" },
+  { value: 4, suffix: "", label: "Stages covered: school, university, CIMA, career" },
   { value: 1, suffix: ":1", label: "Personalised one-to-one coaching" },
 ] as const;
 
@@ -134,6 +155,42 @@ export const journey = [
 ] as const;
 
 export const courseGroups = [
+  {
+    id: "school",
+    label: "School Level",
+    tagline: "Years 9 to 13 · NCEA · HSC · VCE · QCE",
+    blurb:
+      "Friendly, structured coaching for school students in New Zealand and Australia, building the commerce foundations that make university feel easy.",
+    columns: [
+      {
+        heading: "New Zealand (NCEA)",
+        items: [
+          "Accounting, Levels 1 to 3",
+          "Economics, Levels 1 to 3",
+          "Business Studies, Levels 1 to 3",
+          "Commerce, Years 9 & 10",
+        ],
+      },
+      {
+        heading: "Australia (HSC · VCE · QCE)",
+        items: [
+          "Accounting",
+          "Economics",
+          "Business Studies",
+          "Commerce, Years 9 & 10",
+        ],
+      },
+      {
+        heading: "Study Skills & Exam Prep",
+        items: [
+          "Exam technique from Year 9 up",
+          "Internal assessment support",
+          "Homework help",
+          "University pathway guidance",
+        ],
+      },
+    ],
+  },
   {
     id: "university",
     label: "University Commerce",
@@ -289,12 +346,24 @@ export const testimonials: Testimonial[] = [
     initials: "LK",
     tags: ["CIMA", "Case Study"],
   },
+  {
+    id: "t7",
+    quote: "My daughter finally enjoys accounting.",
+    body: "The lessons are patient, well paced and matched to the NCEA syllabus. Homework gets explained rather than just corrected, and her internal assessment results improved within one term. As a parent, the regular progress updates are much appreciated.",
+    name: "Parent of Year 12 Student",
+    role: "NCEA Level 2 Accounting",
+    country: "New Zealand",
+    flag: "/images/flags/new-zealand.png",
+    initials: "NZ",
+    tags: ["School", "Accounting"],
+  },
 ];
 
 export const testimonialFilters = [
   "All",
-  "CIMA",
+  "School",
   "University",
+  "CIMA",
   "Accounting",
   "Finance",
   "Case Study",
@@ -355,6 +424,10 @@ export const studentValues = [
 
 export const faqs = [
   {
+    q: "Do you teach school students?",
+    a: "Yes, school students from Year 9 upward are very welcome. Coaching covers NCEA Accounting, Economics and Business Studies in New Zealand, and HSC, VCE and QCE commerce subjects in Australia, always mapped to the school's own syllabus.",
+  },
+  {
     q: "Do you teach online?",
     a: "Yes. All sessions are conducted online over video, so you can attend from anywhere with a stable connection.",
   },
@@ -396,7 +469,7 @@ export const resources = [
 
 export const aboutParagraphs = [
   "I am an international finance professional with over two decades of experience in accounting, finance, business operations, sustainability, governance and corporate leadership.",
-  "Throughout my career I have worked with multinational organisations across several countries while mentoring university and professional accounting students.",
+  "Throughout my career I have worked with multinational organisations across several countries while mentoring school, university and professional accounting students.",
   "My passion is helping students understand difficult concepts through practical business examples rather than memorising textbook theories.",
   "Whether you are preparing for university examinations, professional qualifications or your future finance career, my goal is to help you achieve your full potential.",
 ] as const;

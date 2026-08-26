@@ -23,7 +23,7 @@ export default function BookPage() {
         eyebrow="Book a session"
         title={
           <>
-            Reserve your one-to-one <span className="text-accent-400">coaching session</span>
+            Reserve your one-to-one <span className="mark-lemon">coaching session</span>
           </>
         }
         copy="Five short steps: choose a package, pick a date and time in your own time zone, share a few details, pay, and your session lands in your calendar."
@@ -32,14 +32,14 @@ export default function BookPage() {
           {assurances.map((a) => (
             <div
               key={a.label}
-              className="flex items-start gap-3.5 rounded-2xl border border-white/10 bg-white/[0.05] p-4 backdrop-blur-sm"
+              className="flex items-start gap-3.5 rounded-2xl border border-line bg-white p-4 shadow-[var(--shadow-card)]"
             >
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-500/15 text-accent-300 ring-1 ring-accent-400/20">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-200 text-pine-800 ring-1 ring-accent-300">
                 <a.icon className="size-[18px]" />
               </span>
               <div>
-                <p className="text-[0.875rem] font-semibold text-white">{a.label}</p>
-                <p className="mt-1 text-[0.8rem] leading-snug text-white/55">{a.copy}</p>
+                <p className="text-[0.875rem] font-semibold text-ink-900">{a.label}</p>
+                <p className="mt-1 text-[0.8rem] leading-snug text-ink-500">{a.copy}</p>
               </div>
             </div>
           ))}

@@ -123,7 +123,7 @@ export function BookingCalendar({ availability, value, onChange, loading }: Prop
                   !disabled &&
                     !selected &&
                     "text-ink-800 hover:bg-brand-50 hover:text-brand-700 focus-visible:bg-brand-50",
-                  selected && "bg-navy-800 text-white shadow-[var(--shadow-card)]",
+                  selected && "bg-pine-800 text-white shadow-[var(--shadow-card)]",
                   isSameDay(day, today) && !selected && "ring-1 ring-inset ring-line-strong",
                 )}
               >
@@ -147,7 +147,7 @@ export function BookingCalendar({ availability, value, onChange, loading }: Prop
           <span className="size-1.5 rounded-full bg-brand-400" /> Slots available
         </span>
         <span className="flex items-center gap-2">
-          <span className="size-2.5 rounded-[4px] bg-navy-800" /> Selected
+          <span className="size-2.5 rounded-[4px] bg-pine-800" /> Selected
         </span>
         {loading ? <span className="ml-auto animate-pulse">Checking calendar…</span> : null}
       </div>

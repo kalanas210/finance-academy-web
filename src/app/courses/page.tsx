@@ -24,7 +24,7 @@ export default function CoursesPage() {
         eyebrow="Courses"
         title={
           <>
-            Everything covered, <span className="text-accent-400">one-to-one</span>
+            Everything covered, <span className="mark-lemon">one-to-one</span>
           </>
         }
         copy="Coaching is mapped to your own course outline and assessment format, not to a fixed syllabus everyone has to fit into."
@@ -34,7 +34,7 @@ export default function CoursesPage() {
             <a
               key={g.id}
               href={`#${g.id}`}
-              className="rounded-[5px] border border-white/20 bg-white/5 px-5 py-2.5 text-[0.85rem] font-medium text-white/80 backdrop-blur-sm transition hover:border-accent-400 hover:bg-accent-500 hover:text-navy-950"
+              className="rounded-[5px] border border-line-strong bg-white px-5 py-2.5 text-[0.85rem] font-medium text-ink-700 transition hover:border-accent-400 hover:bg-accent-300 hover:text-pine-950"
             >
               {g.label}
             </a>
@@ -62,7 +62,7 @@ export default function CoursesPage() {
                   <div
                     className={`h-full rounded-2xl border border-line p-7 ${gi % 2 === 0 ? "bg-white" : "bg-canvas"}`}
                   >
-                    <h3 className="font-sans text-[0.7rem] font-bold uppercase tracking-[0.18em] text-ink-400">
+                    <h3 className="font-sans text-[0.9rem] font-semibold text-pine-700">
                       {col.heading}
                     </h3>
                     <ul className="mt-5 space-y-3">
@@ -87,7 +87,7 @@ export default function CoursesPage() {
       ))}
 
       {/* Every session includes */}
-      <section className="relative overflow-hidden bg-navy-900 py-20 lg:py-24">
+      <section className="relative overflow-hidden bg-pine-900 py-20 lg:py-24">
         <div className="bg-grid absolute inset-0 opacity-50" />
         <div className="container-site relative">
           <SectionHeading
@@ -132,7 +132,7 @@ export default function CoursesPage() {
           {packageGroups.map((group) => (
             <div key={group.id} className="mt-14">
               <div className="flex flex-wrap items-baseline justify-between gap-3">
-                <h3 className="font-sans text-[0.7rem] font-bold uppercase tracking-[0.18em] text-ink-400">
+                <h3 className="font-sans text-[0.9rem] font-semibold text-pine-700">
                   {group.label}
                 </h3>
                 <p className="text-[0.875rem] text-ink-500">{group.copy}</p>

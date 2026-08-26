@@ -24,10 +24,15 @@ export function SectionHeading({
   return (
     <Reveal className={cn("max-w-2xl", align === "center" && "mx-auto text-center", className)}>
       {eyebrow ? (
-        <>
-          <span className={cn("rule rule-sm", align === "center" && "mx-auto")} />
-          <p className={cn("eyebrow mt-4", dark && "eyebrow-onDark")}>{eyebrow}</p>
-        </>
+        <p
+          className={cn(
+            "eyebrow",
+            align === "center" && "justify-center",
+            dark && "eyebrow-onDark",
+          )}
+        >
+          {eyebrow}
+        </p>
       ) : null}
       <h2
         className={cn(

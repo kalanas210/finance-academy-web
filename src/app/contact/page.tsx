@@ -25,7 +25,7 @@ export default function ContactPage() {
         eyebrow="Contact"
         title={
           <>
-            Let&apos;s <span className="text-accent-400">talk</span>
+            Let&apos;s <span className="mark-lemon">talk</span>
           </>
         }
         copy="Whether you need help with university studies, professional accounting qualifications or career development, I'd love to hear from you."
@@ -39,7 +39,7 @@ export default function ContactPage() {
               <Reveal>
                 <div className="rounded-2xl border border-line bg-white p-7">
                   <p className="text-[1.35rem] text-ink-900">{site.tutor}</p>
-                  <p className="mt-1.5 text-[0.72rem] font-semibold uppercase tracking-[0.16em] text-brand-600">
+                  <p className="mt-1.5 text-[0.8rem] font-semibold text-brand-600">
                     {site.credentials}
                   </p>
 
@@ -66,7 +66,7 @@ export default function ContactPage() {
                   </ul>
 
                   <div className="mt-7 border-t border-line pt-6">
-                    <p className="text-[0.7rem] font-bold uppercase tracking-[0.16em] text-ink-400">
+                    <p className="text-[0.9rem] font-semibold text-pine-700">
                       Available online across
                     </p>
                     <div className="mt-4 flex flex-wrap gap-2">
@@ -100,7 +100,7 @@ export default function ContactPage() {
               </Reveal>
 
               <Reveal delay={0.08}>
-                <div className="mt-5 overflow-hidden rounded-2xl bg-navy-900 p-7 text-white">
+                <div className="mt-5 overflow-hidden rounded-2xl bg-pine-900 p-7 text-white">
                   <span className="grid size-11 place-items-center rounded-xl bg-accent-500/15 text-accent-300 ring-1 ring-accent-400/20">
                     <CalendarCheck2 className="size-5" />
                   </span>
@@ -159,7 +159,7 @@ function Item({
         <Icon className="size-4" />
       </span>
       <div>
-        <p className="text-[0.68rem] font-bold uppercase tracking-[0.14em] text-ink-300">{label}</p>
+        <p className="text-[0.78rem] font-semibold text-ink-400">{label}</p>
         <p className="mt-1 text-[0.9375rem] font-medium text-ink-800">{children}</p>
       </div>
     </li>

@@ -1,13 +1,13 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Mail, Menu, Phone, X } from "lucide-react";
-import { nav, regions, site } from "@/lib/site";
+import { nav, site } from "@/lib/site";
 import { cn } from "@/lib/utils";
+import { LemonMark } from "@/components/ui/brand-icons";
 import { Arrow, ButtonLink } from "@/components/ui/button";
 
 export function SiteHeader() {
@@ -70,52 +70,13 @@ export function SiteHeader() {
     <>
       <header
         className={cn(
-          "fixed inset-x-0 top-0 z-50 border-t-[3px] border-t-[#cfe2f2] bg-shell transition-transform duration-300 ease-[cubic-bezier(.16,1,.3,1)]",
+          "fixed inset-x-0 top-0 z-50 border-t-[3px] border-t-accent-400 bg-[#fffdf6] transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(.16,1,.3,1)]",
           hidden && !open ? "-translate-y-full" : "translate-y-0",
+          scrolled && "shadow-[var(--shadow-card)]",
         )}
       >
-        {/* Utility bar */}
-        <div
-          className={cn(
-            "hidden overflow-hidden border-b border-white/8 transition-all duration-300 lg:block",
-            scrolled ? "h-0 border-b-0 opacity-0" : "h-10 opacity-100",
-          )}
-        >
-          <div className="container-site flex h-10 items-center justify-between text-[0.75rem]">
-            <div className="flex items-center gap-3 text-white/50">
-              <span className="font-medium">Online coaching across</span>
-              {regions.map((r) => (
-                <span key={r.name} className="flex items-center gap-1.5 text-white/75">
-                  <Image
-                    src={r.flag}
-                    alt=""
-                    width={20}
-                    height={14}
-                    className="h-3.5 w-5 object-cover ring-1 ring-white/15"
-                  />
-                  {r.name}
-                </span>
-              ))}
-            </div>
-            <div className="flex items-center gap-7 text-white/60">
-              <a
-                href={`mailto:${site.email}`}
-                className="flex items-center gap-2 transition-colors hover:text-accent-300"
-              >
-                <Mail className="size-3.5" /> {site.email}
-              </a>
-              <a
-                href={`tel:${site.phone.replace(/\s/g, "")}`}
-                className="flex items-center gap-2 transition-colors hover:text-accent-300"
-              >
-                <Phone className="size-3.5" /> {site.phone}
-              </a>
-            </div>
-          </div>
-        </div>
-
         {/* Main bar */}
-        <div className="border-b border-white/10">
+        <div className="border-b border-line">
           <div className="container-site flex h-[68px] items-center justify-between gap-4 lg:h-[76px] min-[960px]:gap-6 xl:gap-8">
             <Brand />
 
@@ -129,14 +90,14 @@ export function SiteHeader() {
                     href={item.href}
                     className={cn(
                       "relative py-2 text-[0.9rem] font-semibold transition-colors duration-200",
-                      active ? "text-accent-300" : "text-white/80 hover:text-white",
+                      active ? "text-pine-800" : "text-ink-500 hover:text-ink-900",
                     )}
                   >
                     {item.label}
                     {active ? (
                       <motion.span
                         layoutId="nav-active"
-                        className="absolute inset-x-0 -bottom-[3px] h-[3px] bg-accent-500"
+                        className="absolute inset-x-0 -bottom-[3px] h-[3px] bg-accent-400"
                         transition={{ type: "spring", stiffness: 380, damping: 32 }}
                       />
                     ) : null}
@@ -154,7 +115,7 @@ export function SiteHeader() {
                 type="button"
                 onClick={() => setOpen(true)}
                 aria-label="Open menu"
-                className="grid size-11 shrink-0 place-items-center border border-white/25 text-white transition-colors hover:bg-white/10 min-[960px]:hidden"
+                className="grid size-11 shrink-0 place-items-center border border-line-strong text-ink-800 transition-colors hover:bg-canvas-2 min-[960px]:hidden"
               >
                 <Menu className="size-5" />
               </button>
@@ -170,14 +131,14 @@ export function SiteHeader() {
             <motion.button
               type="button"
               aria-label="Close menu"
-              className="fixed inset-0 z-[60] bg-navy-950/70 min-[960px]:hidden"
+              className="fixed inset-0 z-[60] bg-pine-950/45 min-[960px]:hidden"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setOpen(false)}
             />
             <motion.aside
-              className="fixed right-0 top-0 z-[61] flex h-dvh w-[min(400px,88vw)] flex-col overflow-y-auto overscroll-contain drawer-tight bg-navy-900 pb-8 pl-6 pr-[max(1.5rem,env(safe-area-inset-right))] pt-6 text-white sm:pl-7 min-[960px]:hidden"
+              className="fixed right-0 top-0 z-[61] flex h-dvh w-[min(400px,88vw)] flex-col overflow-y-auto overscroll-contain drawer-tight border-l-[3px] border-l-accent-400 bg-[#fffdf6] pb-8 pl-6 pr-[max(1.5rem,env(safe-area-inset-right))] pt-6 sm:pl-7 min-[960px]:hidden"
               initial={{ x: "100%" }}
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
@@ -189,7 +150,7 @@ export function SiteHeader() {
                   type="button"
                   onClick={() => setOpen(false)}
                   aria-label="Close menu"
-                  className="grid size-11 place-items-center border border-white/20 transition-colors hover:bg-white/10"
+                  className="grid size-11 place-items-center border border-line-strong text-ink-800 transition-colors hover:bg-canvas-2"
                 >
                   <X className="size-5" />
                 </button>
@@ -204,12 +165,12 @@ export function SiteHeader() {
                       key={item.href}
                       href={item.href}
                       className={cn(
-                        "flex items-center justify-between border-b border-white/10 py-4 text-lg font-semibold transition-colors",
-                        active ? "text-accent-300" : "text-white/85 hover:text-white",
+                        "flex items-center justify-between border-b border-line py-4 text-lg font-semibold transition-colors",
+                        active ? "text-pine-700" : "text-ink-800 hover:text-ink-900",
                       )}
                     >
                       {item.label}
-                      <span className="text-[0.65rem] font-bold tracking-[0.2em] text-white/25">
+                      <span className="text-[0.65rem] font-bold tracking-[0.2em] text-ink-300">
                         {String(i + 1).padStart(2, "0")}
                       </span>
                     </Link>
@@ -223,7 +184,7 @@ export function SiteHeader() {
                 </ButtonLink>
                 <ButtonLink
                   href="/contact"
-                  variant="light"
+                  variant="outline"
                   size="lg"
                   className="w-full justify-between"
                 >
@@ -231,15 +192,15 @@ export function SiteHeader() {
                 </ButtonLink>
               </div>
 
-              <div className="drawer-foot mt-auto space-y-3 pt-10 text-sm text-white/55">
-                <a href={`mailto:${site.email}`} className="flex items-center gap-3 hover:text-white">
-                  <Mail className="size-4 text-accent-400" /> {site.email}
+              <div className="drawer-foot mt-auto space-y-3 pt-10 text-sm text-ink-500">
+                <a href={`mailto:${site.email}`} className="flex items-center gap-3 hover:text-ink-900">
+                  <Mail className="size-4 text-brand-600" /> {site.email}
                 </a>
                 <a
                   href={`tel:${site.phone.replace(/\s/g, "")}`}
-                  className="flex items-center gap-3 hover:text-white"
+                  className="flex items-center gap-3 hover:text-ink-900"
                 >
-                  <Phone className="size-4 text-accent-400" /> {site.phone}
+                  <Phone className="size-4 text-brand-600" /> {site.phone}
                 </a>
               </div>
             </motion.aside>
@@ -252,12 +213,15 @@ export function SiteHeader() {
 
 function Brand() {
   return (
-    <Link href="/" className="flex flex-col leading-none">
-      <span className="text-[1.3rem] font-semibold tracking-[-0.03em] text-white">
-        Finance Academy
-      </span>
-      <span className="mt-2 text-[0.5625rem] font-bold uppercase tracking-[0.24em] text-accent-300/80">
-        by Jayanath Perera
+    <Link href="/" className="flex items-center gap-3">
+      <LemonMark className="size-9 shrink-0" />
+      <span className="flex flex-col leading-none">
+        <span className="text-[1.25rem] font-semibold tracking-[-0.03em] text-ink-900">
+          Lemon Learning
+        </span>
+        <span className="mt-1.5 text-[0.5rem] font-bold uppercase tracking-[0.24em] text-brand-600">
+          School · University · Professional
+        </span>
       </span>
     </Link>
   );

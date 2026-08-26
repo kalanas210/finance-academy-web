@@ -42,7 +42,7 @@ export function Confirmation({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `finance-academy-${result.reference}.ics`;
+    a.download = `lemon-learning-${result.reference}.ics`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -61,7 +61,7 @@ export function Confirmation({
         initial={{ scale: 0.6, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ type: "spring", stiffness: 220, damping: 18 }}
-        className="mx-auto grid size-16 place-items-center rounded-2xl bg-brand-600 text-white shadow-[0_14px_36px_-14px_rgba(14,90,174,.9)]"
+        className="mx-auto grid size-16 place-items-center rounded-2xl bg-brand-600 text-white shadow-[0_14px_36px_-14px_rgba(42,106,71,.9)]"
       >
         <CheckCircle2 className="size-8" />
       </motion.span>
@@ -87,16 +87,14 @@ export function Confirmation({
 
       {/* Ticket */}
       <div className="mt-10 overflow-hidden rounded-2xl border border-line bg-white text-left shadow-[var(--shadow-lift)]">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-dashed border-line bg-navy-900 px-6 py-5 sm:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-dashed border-line bg-pine-900 px-6 py-5 sm:px-8">
           <div>
-            <p className="text-[0.68rem] font-bold uppercase tracking-[0.18em] text-accent-300">
-              Booking reference
-            </p>
+            <p className="text-[0.8rem] font-semibold text-accent-300">Booking reference</p>
             <p className="mt-1.5 font-mono text-lg font-semibold tracking-wider text-white">
               {result.reference}
             </p>
           </div>
-          <span className="rounded-[5px] bg-white/10 px-3.5 py-1.5 text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-white ring-1 ring-white/20">
+          <span className="rounded-[5px] bg-white/10 px-3.5 py-1.5 text-[0.78rem] font-semibold text-white ring-1 ring-white/20">
             {result.calendarMode === "google"
               ? "Confirmed"
               : failed
@@ -123,7 +121,7 @@ export function Confirmation({
         {/* Meeting link, only when a real one exists */}
         {result.meetingLink ? (
         <div className="border-t border-line bg-canvas px-6 py-6 sm:px-8">
-          <p className="flex items-center gap-2 text-[0.7rem] font-bold uppercase tracking-[0.16em] text-ink-400">
+          <p className="flex items-center gap-2 text-[0.9rem] font-semibold text-pine-700">
             <Video className="size-4 text-brand-500" /> Your meeting link
           </p>
           <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -153,7 +151,7 @@ export function Confirmation({
             href={result.googleCalendarUrl}
             target="_blank"
             rel="noreferrer"
-            className="group inline-flex h-12 flex-1 items-center justify-center gap-2.5 rounded-[5px] bg-navy-800 px-5 text-[0.875rem] font-semibold text-white transition hover:bg-navy-700"
+            className="group inline-flex h-12 flex-1 items-center justify-center gap-2.5 rounded-[5px] bg-pine-800 px-5 text-[0.875rem] font-semibold text-white transition hover:bg-pine-700"
           >
             <CalendarPlus className="size-4" /> Add to Google Calendar
           </a>
@@ -208,7 +206,7 @@ export function Confirmation({
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <dt className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-ink-300">{label}</dt>
+      <dt className="text-[0.78rem] font-semibold text-ink-400">{label}</dt>
       <dd className="mt-1.5 text-[0.9375rem] font-medium text-ink-900">{children}</dd>
     </div>
   );

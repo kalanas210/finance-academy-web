@@ -47,7 +47,7 @@ export default function ResourcesPage() {
         eyebrow="Resources"
         title={
           <>
-            Study material that <span className="text-accent-400">actually helps</span>
+            Study material that <span className="mark-lemon">actually helps</span>
           </>
         }
         copy="A growing library of notes, technique guides and practice material, written for the way commerce and CIMA papers are actually examined."
@@ -81,13 +81,13 @@ export default function ResourcesPage() {
                           "grid size-12 place-items-center rounded-xl transition-transform duration-500",
                           soon
                             ? "bg-white text-ink-300 ring-1 ring-line"
-                            : "bg-navy-800 text-accent-300 group-hover:scale-105",
+                            : "bg-pine-800 text-accent-300 group-hover:scale-105",
                         )}
                       >
                         {Icon ? <Icon className="size-5" /> : <YoutubeIcon className="size-5" />}
                       </span>
                       {soon ? (
-                        <span className="rounded-[5px] bg-white px-3 py-1 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-ink-400 ring-1 ring-line">
+                        <span className="rounded-[5px] bg-white px-3 py-1 text-[0.72rem] font-semibold text-ink-400 ring-1 ring-line">
                           Coming soon
                         </span>
                       ) : null}

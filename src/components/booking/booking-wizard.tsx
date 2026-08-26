@@ -45,6 +45,8 @@ type Student = {
 };
 
 const SUBJECTS = [
+  "School Accounting / Commerce (NCEA · HSC · VCE)",
+  "School Economics / Business Studies",
   "CIMA Certificate Level",
   "CIMA Operational Level",
   "CIMA Management Level",
@@ -190,7 +192,7 @@ export function BookingWizard() {
      PayHere window does not produce a second order id. */
   const orderIdRef = useRef<string | null>(null);
   const getOrderId = () => {
-    orderIdRef.current ??= `FA-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+    orderIdRef.current ??= `LL-${Date.now().toString(36).toUpperCase().slice(-6)}`;
     return orderIdRef.current;
   };
 
@@ -381,7 +383,7 @@ export function BookingWizard() {
                         : "border-line bg-white hover:-translate-y-0.5 hover:border-accent-300 hover:shadow-[var(--shadow-card)]",
                     )}
                   >
-                    <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-navy-800 text-accent-300">
+                    <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-pine-800 text-accent-300">
                       <Sparkles className="size-5" />
                     </span>
                     <span className="min-w-0 flex-1">
@@ -389,7 +391,7 @@ export function BookingWizard() {
                         <span className="text-[1.15rem] text-ink-900">
                           {discoveryCall.name}
                         </span>
-                        <span className="rounded-[5px] bg-accent-500 px-2.5 py-0.5 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-navy-950">
+                        <span className="rounded-[5px] bg-accent-400 px-2.5 py-0.5 text-[0.72rem] font-bold text-pine-950">
                           Free · 30 min
                         </span>
                       </span>
@@ -401,7 +403,7 @@ export function BookingWizard() {
                       className={cn(
                         "hidden size-6 shrink-0 place-items-center rounded-full border-2 transition sm:grid",
                         packageId === discoveryPackage.id
-                          ? "border-accent-500 bg-accent-500 text-navy-950"
+                          ? "border-accent-500 bg-accent-500 text-pine-950"
                           : "border-line-strong text-transparent",
                       )}
                     >
@@ -411,7 +413,7 @@ export function BookingWizard() {
 
                   {packageGroups.map((group) => (
                     <div key={group.id} className="mt-10">
-                      <h3 className="font-sans text-[0.7rem] font-bold uppercase tracking-[0.18em] text-ink-400">
+                      <h3 className="font-sans text-[0.95rem] font-semibold text-pine-700">
                         {group.label}
                       </h3>
                       <p className="mt-1.5 text-[0.9rem] text-ink-500">{group.copy}</p>
@@ -472,9 +474,7 @@ export function BookingWizard() {
                     />
 
                     <div className="rounded-2xl border border-line bg-canvas p-5 sm:p-6">
-                      <p className="text-[0.7rem] font-bold uppercase tracking-[0.16em] text-ink-400">
-                        Good to know
-                      </p>
+                      <p className="text-[0.95rem] font-semibold text-pine-700">Good to know</p>
                       <ul className="mt-5 space-y-4 text-[0.875rem] leading-relaxed text-ink-600">
                         <li className="flex gap-3">
                           <Clock3 className="mt-0.5 size-4 shrink-0 text-brand-500" />
@@ -509,7 +509,7 @@ export function BookingWizard() {
                           className="mt-6 flex w-full items-center justify-between gap-4 rounded-xl border border-line bg-white px-4 py-3.5 text-left transition hover:border-brand-300 hover:shadow-[var(--shadow-card)]"
                         >
                           <span>
-                            <span className="block text-[0.68rem] font-bold uppercase tracking-[0.14em] text-ink-300">
+                            <span className="block text-[0.78rem] font-semibold text-ink-400">
                               Next available
                             </span>
                             <span className="mt-1 block text-[0.9rem] font-semibold text-ink-900">
@@ -549,8 +549,8 @@ export function BookingWizard() {
                       const Icon = PERIOD_ICON[period as keyof typeof PERIOD_ICON];
                       return (
                         <div key={period}>
-                          <p className="flex items-center gap-2 text-[0.75rem] font-bold uppercase tracking-[0.16em] text-ink-400">
-                            <Icon className="size-4 text-accent-500" />
+                          <p className="flex items-center gap-2 text-[0.9rem] font-semibold text-ink-700">
+                            <Icon className="size-4 text-accent-600" />
                             {period}
                           </p>
                           <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
@@ -563,7 +563,7 @@ export function BookingWizard() {
                                 className={cn(
                                   "h-12 rounded-xl border text-[0.9rem] font-semibold transition-all duration-200",
                                   slotISO === s.start
-                                    ? "border-navy-800 bg-navy-800 text-white shadow-[var(--shadow-card)]"
+                                    ? "border-pine-800 bg-pine-800 text-white shadow-[var(--shadow-card)]"
                                     : "border-line bg-white text-ink-800 hover:-translate-y-0.5 hover:border-brand-400 hover:text-brand-700",
                                 )}
                               >
@@ -732,9 +732,7 @@ export function BookingWizard() {
                     </dl>
 
                     <div className="mt-6 flex items-end justify-between border-t border-line pt-6">
-                      <span className="text-[0.8rem] font-semibold uppercase tracking-[0.14em] text-ink-400">
-                        Total
-                      </span>
+                      <span className="text-[0.85rem] font-semibold text-ink-400">Total</span>
                       <span className="text-[2rem] leading-none text-ink-900">
                         {pkg.priceLKR === 0 ? "Free" : formatLKR(pkg.priceLKR)}
                       </span>
@@ -791,10 +789,8 @@ export function BookingWizard() {
         {step < 5 ? (
           <aside className="min-w-0 xl:sticky xl:top-28 xl:self-start">
             <div className="overflow-hidden rounded-2xl border border-line bg-white shadow-[var(--shadow-card)]">
-              <div className="border-b border-line bg-navy-900 px-6 py-5">
-                <p className="text-[0.68rem] font-bold uppercase tracking-[0.18em] text-accent-300">
-                  Your booking
-                </p>
+              <div className="border-b border-line bg-pine-900 px-6 py-5">
+                <p className="text-[0.8rem] font-semibold text-accent-300">Your booking</p>
                 <p className="mt-1.5 text-lg text-white">
                   {pkg ? pkg.name : "Nothing selected yet"}
                 </p>
@@ -828,9 +824,7 @@ export function BookingWizard() {
               </div>
 
               <div className="flex items-end justify-between border-t border-line px-6 py-5">
-                <span className="text-[0.75rem] font-semibold uppercase tracking-[0.14em] text-ink-400">
-                  Total
-                </span>
+                <span className="text-[0.85rem] font-semibold text-ink-400">Total</span>
                 <span className="text-[1.5rem] leading-none text-ink-900">
                   {pkg ? (pkg.priceLKR === 0 ? "Free" : formatLKR(pkg.priceLKR)) : "–"}
                 </span>
@@ -884,9 +878,7 @@ function SummaryRow({
     <div className="flex items-start gap-3">
       <Icon className="mt-0.5 size-4 shrink-0 text-brand-500" />
       <div className="min-w-0 flex-1">
-        <p className="text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-ink-300">
-          {label}
-        </p>
+        <p className="text-[0.75rem] font-semibold text-ink-400">{label}</p>
         <p className="mt-0.5 truncate font-medium text-ink-800">{value}</p>
       </div>
     </div>

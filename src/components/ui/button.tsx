@@ -9,10 +9,10 @@ const base =
   "group relative inline-flex items-center justify-center gap-3 rounded-[6px] font-semibold whitespace-nowrap transition-colors duration-200 disabled:opacity-55 disabled:pointer-events-none";
 
 const variants: Record<Variant, string> = {
-  /* The single call-to-action colour, on light and dark alike. */
-  primary: "bg-brand-600 text-white hover:bg-brand-500",
+  /* The single call-to-action colour, on light and dark alike: lemon. */
+  primary: "bg-accent-400 text-pine-950 hover:bg-accent-300",
   /* Paired with primary on dark backgrounds. */
-  secondary: "bg-[#f5f6f8] text-navy-950 hover:bg-white",
+  secondary: "bg-[#fdfcf3] text-pine-950 hover:bg-white",
   outline: "border border-line-strong bg-white text-ink-900 hover:border-brand-500 hover:text-brand-700",
   light: "border border-white/35 text-white hover:border-white hover:bg-white/10",
   ghost: "text-ink-700 hover:text-brand-700",

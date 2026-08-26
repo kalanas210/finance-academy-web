@@ -50,7 +50,7 @@ export function Accordion({
                   "grid size-9 shrink-0 place-items-center rounded-full border transition-all duration-400",
                   dark
                     ? isOpen
-                      ? "rotate-45 border-accent-400 bg-accent-500 text-navy-950"
+                      ? "rotate-45 border-accent-400 bg-accent-500 text-pine-950"
                       : "border-white/20 text-white/60"
                     : isOpen
                       ? "rotate-45 border-brand-600 bg-brand-600 text-white"

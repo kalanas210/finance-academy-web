@@ -136,7 +136,7 @@ export function TestimonialsCarousel() {
                   </p>
 
                   <div className="mt-7 flex items-center gap-3.5 border-t border-line pt-5">
-                    <span className="grid size-11 shrink-0 place-items-center rounded-full bg-navy-800 font-sans text-[0.75rem] font-bold tracking-wide text-accent-300">
+                    <span className="grid size-11 shrink-0 place-items-center rounded-full bg-pine-800 font-sans text-[0.75rem] font-bold tracking-wide text-accent-300">
                       {t.initials}
                     </span>
                     <div className="min-w-0">
@@ -177,7 +177,7 @@ export function TestimonialsCarousel() {
               <span
                 className={cn(
                   "block h-1.5 rounded-full transition-all duration-400",
-                  p === index ? "w-8 bg-navy-800" : "w-1.5 bg-line-strong group-hover:bg-ink-300",
+                  p === index ? "w-8 bg-pine-800" : "w-1.5 bg-line-strong group-hover:bg-ink-300",
                 )}
               />
             </button>

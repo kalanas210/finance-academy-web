@@ -24,9 +24,9 @@ export function WhyLearn() {
                 sizes="(min-width: 1600px) 520px, (min-width: 1024px) 440px, 336px"
                 className="h-full w-full object-cover object-[50%_18%]"
               />
-              <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(180deg,transparent,rgba(4,21,44,.92))] p-6 pt-16">
+              <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(180deg,transparent,rgba(11,29,19,.92))] p-6 pt-16">
                 <p className="text-xl text-white">Jayanath Perera</p>
-                <p className="mt-1 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-accent-300">
+                <p className="mt-1 text-[0.72rem] font-semibold tracking-[0.08em] text-accent-300">
                   FCPA · FCMA · CGMA · MBA
                 </p>
               </div>
@@ -34,14 +34,14 @@ export function WhyLearn() {
 
             {/* Floating experience badge */}
             <div className="absolute -right-1 -top-5 flex items-center gap-3 rounded-2xl border border-line-strong bg-white px-4 py-3 shadow-[var(--shadow-lift)] min-[376px]:-right-4 sm:-right-8">
-              <span className="grid size-10 place-items-center rounded-xl bg-navy-800 text-accent-300">
+              <span className="grid size-10 place-items-center rounded-xl bg-pine-800 text-accent-300">
                 <Award className="size-[18px]" />
               </span>
               <div>
                 <p className="text-xl font-semibold leading-none text-ink-900">
                   <CountUp end={20} suffix="+" />
                 </p>
-                <p className="mt-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-ink-400">
+                <p className="mt-1 text-[0.78rem] font-semibold text-ink-400">
                   Years experience
                 </p>
               </div>
@@ -51,10 +51,7 @@ export function WhyLearn() {
           {/* Copy */}
           <div>
             <Reveal>
-              <p className="eyebrow">
-                <span className="inline-block h-px w-6 bg-brand-400" />
-                Why learn with me
-              </p>
+              <p className="eyebrow">Why learn with me</p>
               <h2 className="mt-4 text-[clamp(1.85rem,3.6vw,2.9rem)] leading-[1.12]">
                 Beyond passing exams, coaching that builds{" "}
                 <span className="text-brand-600">real understanding</span>.
@@ -100,12 +97,12 @@ export function WhyLearn() {
 
         {/* Stats band */}
         <Reveal delay={0.1} className="mt-16 lg:mt-20">
-          <div className="relative overflow-hidden rounded-2xl bg-navy-900 px-6 py-10 sm:px-10">
+          <div className="relative overflow-hidden rounded-2xl bg-pine-900 px-6 py-10 sm:px-10">
             <div className="bg-grid absolute inset-0 opacity-50" />
             <Quote className="absolute right-8 top-8 size-16 text-white/[0.04]" />
             <dl className="relative grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
               {stats.map((s) => (
-                <div key={s.label} className="border-l border-white/12 pl-5">
+                <div key={s.label} className="border-l-2 border-accent-400/60 pl-5">
                   <dt className="text-[2.4rem] leading-none text-white">
                     <CountUp end={s.value} suffix={s.suffix} />
                   </dt>

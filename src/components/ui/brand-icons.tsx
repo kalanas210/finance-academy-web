@@ -2,6 +2,31 @@
 
 type Props = { className?: string };
 
+/**
+ * The Lemon Learning mark: a lemon drawn at 45 degrees with a pine leaf.
+ * Colours are inlined rather than themed because the mark must stay the same
+ * lemon on light and dark chrome alike.
+ */
+export function LemonMark({ className }: Props) {
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden className={className}>
+      <path
+        d="M7.1 26.7c-3.5-3.5-2.9-9.9 1.6-14.4 4.4-4.4 10.9-5.1 14.4-1.6l2.5-.6-.6 2.5c3.5 3.5 2.8 10-1.6 14.4-4.5 4.5-10.9 5.1-14.4 1.6l-2.5.6.6-2.5Z"
+        fill="#f0d321"
+      />
+      <path
+        d="M18.9 6.9c1.5-3.2 4.4-5 7.7-4.9-.4 3.3-2.7 5.8-6.2 6.4l-1.5-1.5Z"
+        fill="#2a6a47"
+      />
+      <path
+        d="M10.5 23.9a1.1 1.1 0 0 1-.8-1.9c.5-.5 1.2-1 2-1.4a1.1 1.1 0 0 1 1 2c-.7.3-1.2.7-1.5 1a1.1 1.1 0 0 1-.7.3Z"
+        fill="#fdfae8"
+        opacity=".85"
+      />
+    </svg>
+  );
+}
+
 export function LinkedinIcon({ className }: Props) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>

@@ -24,7 +24,7 @@ export function CoursesTabs() {
                 Coaching built around <span className="text-brand-600">your syllabus</span>
               </>
             }
-            copy="University commerce subjects, the full CIMA pathway and professional development, each delivered one-to-one and mapped to your own course outline."
+            copy="School commerce subjects, university degrees, the full CIMA pathway and professional development, each delivered one-to-one and mapped to your own course outline."
           />
           <Reveal delay={0.1}>
             <ButtonLink href="/courses" variant="outline" size="lg">
@@ -56,7 +56,7 @@ export function CoursesTabs() {
                   {isActive ? (
                     <motion.span
                       layoutId="course-tab"
-                      className="absolute inset-0 rounded-full bg-navy-800"
+                      className="absolute inset-0 rounded-full bg-pine-800"
                       transition={{ type: "spring", stiffness: 380, damping: 34 }}
                     />
                   ) : (
@@ -81,9 +81,7 @@ export function CoursesTabs() {
                 transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
               >
                 <div className="border-b border-line bg-white px-6 py-7 sm:px-9">
-                  <p className="text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-brand-600">
-                    {group.tagline}
-                  </p>
+                  <p className="text-[0.9rem] font-semibold text-brand-600">{group.tagline}</p>
                   <p className="mt-3 max-w-3xl text-[1.0625rem] leading-relaxed text-ink-700">
                     {group.blurb}
                   </p>
@@ -92,7 +90,7 @@ export function CoursesTabs() {
                 <div className="grid divide-y divide-line lg:grid-cols-3 lg:divide-x lg:divide-y-0">
                   {group.columns.map((col) => (
                     <div key={col.heading} className="px-6 py-8 sm:px-9">
-                      <h3 className="font-sans text-[0.7rem] font-bold uppercase tracking-[0.18em] text-ink-400">
+                      <h3 className="font-sans text-[0.9rem] font-semibold text-pine-700">
                         {col.heading}
                       </h3>
                       <ul className="mt-5 space-y-3">

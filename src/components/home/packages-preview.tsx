@@ -45,9 +45,7 @@ export function PackagesPreview() {
                   <span className="grid size-10 place-items-center rounded-xl bg-white text-brand-600 ring-1 ring-line">
                     <s.icon className="size-[18px]" />
                   </span>
-                  <span className="text-[0.7rem] font-bold uppercase tracking-[0.18em] text-ink-300">
-                    Step {i + 1}
-                  </span>
+                  <span className="text-[0.85rem] font-semibold text-ink-400">Step {i + 1}</span>
                 </div>
                 <h3 className="mt-5 text-[1.1rem]">{s.title}</h3>
                 <p className="mt-2 text-[0.9rem] leading-relaxed text-ink-500">{s.copy}</p>

@@ -25,7 +25,7 @@ export default function TestimonialsPage() {
         eyebrow="Student testimonials"
         title={
           <>
-            Real experiences. <span className="text-accent-400">Meaningful progress.</span>
+            Real experiences. <span className="mark-lemon">Meaningful progress.</span>
           </>
         }
         copy="Every student has different goals, challenges and learning styles. One-to-one coaching is designed to provide personalised support, practical explanations and the confidence students need to progress."
@@ -52,7 +52,7 @@ export default function TestimonialsPage() {
                   </p>
                 </blockquote>
                 <figcaption className="mt-8 flex items-center gap-4 border-t border-line pt-6">
-                  <span className="grid size-12 place-items-center rounded-full bg-navy-800 font-sans text-[0.8rem] font-bold text-accent-300">
+                  <span className="grid size-12 place-items-center rounded-full bg-pine-800 font-sans text-[0.8rem] font-bold text-accent-300">
                     {featured.initials}
                   </span>
                   <div>
@@ -189,7 +189,7 @@ function Block({
     tone === "warn" ? "bg-accent-400" : tone === "brand" ? "bg-brand-400" : "bg-emerald-400";
   return (
     <div>
-      <p className="flex items-center gap-2 text-[0.68rem] font-bold uppercase tracking-[0.16em] text-ink-400">
+      <p className="flex items-center gap-2 text-[0.8rem] font-semibold text-ink-500">
         <span className={`size-1.5 rounded-full ${dot}`} />
         {label}
       </p>

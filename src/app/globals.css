@@ -1,50 +1,50 @@
 @import "tailwindcss";
 
 @theme {
-  /* ── Shell: the dark chrome (header, footer, deep sections) ── */
-  --color-shell: #05070a;
-  --color-shell-2: #17191b;
+  /* ── Shell: the deep pine chrome (footer, deepest bands) ── */
+  --color-shell: #0b1d13;
+  --color-shell-2: #102618;
 
-  /* ── Navy: hero and feature bands ── */
-  --color-navy-950: #041026;
-  --color-navy-900: #061c42;
-  --color-navy-800: #0a2550;
-  --color-navy-700: #0f3266;
-  --color-navy-600: #164080;
+  /* ── Pine: deep green bands, tiles and selected states ── */
+  --color-pine-950: #0b1d13;
+  --color-pine-900: #11291c;
+  --color-pine-800: #173824;
+  --color-pine-700: #1f4a30;
+  --color-pine-600: #2a5f40;
 
-  /* ── Brand blue: the single accent colour ── */
-  --color-brand-50: #eff6fd;
-  --color-brand-100: #d6e9fb;
-  --color-brand-200: #aed3f6;
-  --color-brand-300: #79caff;
-  --color-brand-400: #38bdf8;
-  --color-brand-500: #0c87ee;
-  --color-brand-600: #0867c9;
-  --color-brand-700: #0a56a5;
-  --color-brand-800: #0b447f;
+  /* ── Brand green: the working accent on light surfaces ── */
+  --color-brand-50: #eef7f0;
+  --color-brand-100: #d8ecdc;
+  --color-brand-200: #b2d9bd;
+  --color-brand-300: #83c096;
+  --color-brand-400: #55a473;
+  --color-brand-500: #38875a;
+  --color-brand-600: #2a6a47;
+  --color-brand-700: #235539;
+  --color-brand-800: #1c432e;
 
-  /* ── Accent: a lighter blue for marks, rules and eyebrows on dark ── */
-  --color-accent-50: #eff8ff;
-  --color-accent-100: #d5edff;
-  --color-accent-200: #a8dcff;
-  --color-accent-300: #79caff;
-  --color-accent-400: #38bdf8;
-  --color-accent-500: #10aaf8;
-  --color-accent-600: #0c87ee;
+  /* ── Accent: the lemon. Fills and marks only, never body text on light ── */
+  --color-accent-50: #fdfae8;
+  --color-accent-100: #faf3c2;
+  --color-accent-200: #f7e98d;
+  --color-accent-300: #f4de55;
+  --color-accent-400: #f0d321;
+  --color-accent-500: #dcba10;
+  --color-accent-600: #91780a;
 
-  /* ── Text ── */
-  --color-ink-900: #0d1520;
-  --color-ink-800: #1b2634;
-  --color-ink-700: #34414f;
-  --color-ink-500: #5c6875;
-  --color-ink-400: #7d8794;
-  --color-ink-300: #a6aeb9;
+  /* ── Text: green-tinted charcoal ── */
+  --color-ink-900: #131f17;
+  --color-ink-800: #223127;
+  --color-ink-700: #3b4c41;
+  --color-ink-500: #5f6d63;
+  --color-ink-400: #7e8b80;
+  --color-ink-300: #a7b2a8;
 
-  /* ── Surfaces ── */
-  --color-canvas: #f5f7fa;
-  --color-canvas-2: #edf1f6;
-  --color-line: #e2e7ee;
-  --color-line-strong: #ccd4df;
+  /* ── Surfaces: warm paper, never grey ── */
+  --color-canvas: #fbfaf2;
+  --color-canvas-2: #f3f1e2;
+  --color-line: #e8e4d3;
+  --color-line-strong: #d4cfb7;
 
   /* ── Type: one family, differentiated by weight and tracking only ── */
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -59,9 +59,9 @@
   --radius-2xl: 14px;
 
   /* ── Elevation ── */
-  --shadow-card: 0 1px 2px rgba(6, 28, 66, .05), 0 6px 18px -10px rgba(6, 28, 66, .16);
-  --shadow-lift: 0 2px 4px rgba(6, 28, 66, .06), 0 16px 34px -18px rgba(6, 28, 66, .28);
-  --shadow-pop: 0 4px 8px rgba(4, 16, 38, .07), 0 28px 56px -26px rgba(4, 16, 38, .4);
+  --shadow-card: 0 1px 2px rgba(19, 31, 23, .05), 0 6px 18px -10px rgba(19, 31, 23, .16);
+  --shadow-lift: 0 2px 4px rgba(19, 31, 23, .06), 0 16px 34px -18px rgba(19, 31, 23, .28);
+  --shadow-pop: 0 4px 8px rgba(11, 29, 19, .07), 0 28px 56px -26px rgba(11, 29, 19, .4);
 }
 
 @layer base {
@@ -72,14 +72,14 @@
   html {
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
-    /* Clears the fixed header on an in-page jump. The header is 71px on
-       phones and 80px once the utility bar has collapsed on desktop. */
-    scroll-padding-top: 88px;
+    /* Clears the fixed header on an in-page jump: 72px on phones, 80px on
+       desktop, both including the lemon top rule and the bottom hairline. */
+    scroll-padding-top: 80px;
   }
 
   @media (min-width: 1024px) {
     html {
-      scroll-padding-top: 100px;
+      scroll-padding-top: 92px;
     }
   }
 
@@ -107,8 +107,8 @@
   p { text-wrap: pretty; }
 
   ::selection {
-    background: var(--color-brand-600);
-    color: #fff;
+    background: var(--color-accent-300);
+    color: var(--color-ink-900);
   }
 
   :focus-visible {
@@ -157,27 +157,35 @@
     }
   }
 
-  /* One eyebrow treatment across the whole site: a rule, then caps. */
+  /* One kicker treatment across the whole site: a small lemon diamond, then
+     a quiet normal-case label. Nothing tracked, nothing shouted. */
   .eyebrow {
-    display: block;
-    font-size: 0.75rem;
-    font-weight: 800;
-    letter-spacing: 0.17em;
-    text-transform: uppercase;
-    color: var(--color-brand-600);
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--color-pine-700);
   }
 
-  .eyebrow-onDark { color: var(--color-accent-300); }
-
-  /* The blue bar that sits above a heading, as on the original hero. */
-  .rule {
-    display: block;
-    width: 74px;
+  .eyebrow::before {
+    content: "";
+    width: 8px;
     height: 8px;
-    background: var(--color-accent-500);
+    flex-shrink: 0;
+    background: var(--color-accent-400);
+    transform: rotate(45deg);
   }
 
-  .rule-sm { width: 52px; height: 5px; }
+  .eyebrow-onDark { color: rgba(255, 255, 255, .92); }
+
+  /* Lemon highlighter sweep behind a key phrase. box-decoration-break keeps
+     the mark on both lines when the phrase wraps. */
+  .mark-lemon {
+    background-image: linear-gradient(0deg, var(--color-accent-300) 0%, var(--color-accent-300) 36%, transparent 36%);
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
 
   .bg-grid {
     background-image:
@@ -226,13 +234,6 @@
   }
 }
 
-@keyframes marquee {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-.animate-marquee { animation: marquee 42s linear infinite; }
-
 @media (prefers-reduced-motion: reduce) {
-  .animate-marquee { animation: none; }
   html { scroll-behavior: auto; }
 }

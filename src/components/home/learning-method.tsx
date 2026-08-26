@@ -6,17 +6,14 @@ import { Arrow, ButtonLink } from "@/components/ui/button";
 
 export function LearningMethod() {
   return (
-    <section className="relative overflow-hidden bg-navy-900 py-20 lg:py-28">
+    <section className="relative overflow-hidden bg-pine-900 py-20 lg:py-28">
       <div className="bg-grid absolute inset-0 opacity-50" />
 
       <div className="container-site relative">
         <div className="grid items-center gap-14 lg:grid-cols-2 lg:gap-20">
           <div>
             <Reveal>
-              <p className="eyebrow eyebrow-onDark">
-                <span className="inline-block h-px w-6 bg-accent-400" />
-                The learning method
-              </p>
+              <p className="eyebrow eyebrow-onDark">The learning method</p>
               <h2 className="mt-4 text-[clamp(1.85rem,3.6vw,2.9rem)] leading-[1.12] text-white">
                 Learning should be{" "}
                 <span className="text-accent-400">interactive and practical</span>.
@@ -55,14 +52,14 @@ export function LearningMethod() {
           <Reveal delay={0.12} className="relative">
             <div className="relative overflow-hidden rounded-2xl border border-white/12 shadow-[var(--shadow-pop)]">
               <Image
-                src="/images/hero-office-v2.png"
+                src="/images/method-session.jpg"
                 alt="Online one-to-one coaching session"
                 width={1600}
                 height={900}
                 sizes="(max-width: 1024px) 92vw, 560px"
                 className="h-full w-full object-cover"
               />
-              <div className="absolute inset-0 bg-[linear-gradient(180deg,transparent_40%,rgba(4,21,44,.85))]" />
+              <div className="absolute inset-0 bg-[linear-gradient(180deg,transparent_40%,rgba(11,29,19,.85))]" />
               <div className="absolute inset-x-0 bottom-0 p-6">
                 <p className="text-lg text-white">Every lesson is a working session</p>
                 <p className="mt-1.5 text-sm text-white/60">
@@ -72,9 +69,7 @@ export function LearningMethod() {
             </div>
 
             <div className="mt-4 flex items-center justify-between gap-4 border border-white/12 bg-white/[0.04] px-5 py-4">
-              <p className="text-[0.65rem] font-bold uppercase tracking-[0.18em] text-white/45">
-                Session format
-              </p>
+              <p className="text-[0.85rem] font-semibold text-white/50">Session format</p>
               <p className="text-[0.95rem] font-semibold text-white">60 to 90 minutes, live</p>
             </div>
           </Reveal>
