@@ -27,6 +27,21 @@ export const nav = [
   { label: "Contact", href: "/contact" },
 ] as const;
 
+/**
+ * The signed-in entry point, kept out of `nav` on purpose.
+ *
+ * `nav` is the marketing site's own list and drives the desktop bar, the
+ * mobile drawer and the footer. The account link belongs to the app rather
+ * than the brochure, so it sits beside them instead of inside them.
+ *
+ * The label is fixed rather than swapping to "Sign in" when signed out. The
+ * header is a client component and the session cookie is httpOnly, so it
+ * cannot see one without a request per page load, and reading cookies in the
+ * root layout would make every marketing page render dynamically. A signed-out
+ * visitor following this link lands on /login, which is where they were going.
+ */
+export const accountNav = { label: "Account", href: "/account" } as const;
+
 export const regions = [
   { name: "New Zealand", flag: "/images/flags/new-zealand.png", tz: "Pacific/Auckland" },
   { name: "Australia", flag: "/images/flags/australia.png", tz: "Australia/Sydney" },

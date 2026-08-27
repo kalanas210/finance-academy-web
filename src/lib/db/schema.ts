@@ -1,0 +1,962 @@
+/**
+ * The whole marketplace schema, in one file.
+ *
+ * S1 lands every table the seven-session plan needs, even the ones no UI
+ * touches yet. Migrations are cheap to write and expensive to retrofit once
+ * rows exist, so the shape is settled up front and later sessions only add
+ * columns they discover they need.
+ *
+ * Conventions
+ * - JS property names are camelCase, database columns are snake_case. Better
+ *   Auth's Drizzle adapter looks columns up by the JS property name only, so
+ *   the two never have to match.
+ * - Every instant is `timestamptz` (`withTimezone: true`). The app spans
+ *   Pacific/Auckland, Australia/Sydney and Asia/Colombo; a naive timestamp
+ *   would be a bug waiting for daylight saving.
+ * - Money splits by purpose. Gig prices are MAJOR units (`numeric(12,2)`,
+ *   read back as a number) because a teacher types "45.00" and four separate
+ *   currencies are stored side by side with no conversion. Anything a payment
+ *   provider reconciles against, payments and ledger rows, is MINOR units
+ *   (integer cents) because that is what Stripe and PayHere settle in.
+ * - Ids are uuid v4 for our own tables, and `text` for the four Better Auth
+ *   tables, which mint their own 32-character ids.
+ *
+ * Naming note for later sessions: the build playbook calls the lesson table
+ * `sessions`. Better Auth already owns a table called `session` for auth
+ * sessions, and two tables one letter apart is a trap, so the lesson table is
+ * `lesson_sessions` and its attendance table is `lesson_session_participants`.
+ */
+
+import {
+  boolean,
+  date,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+/* An instant, always with a zone. Used for every timestamp in this file. */
+const ts = (name: string) => timestamp(name, { mode: "date", withTimezone: true });
+
+/* Created/updated pair, repeated on nearly every table. */
+const stamps = {
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at")
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+};
+
+/* A teacher-set price. Major units, two decimals, never FX-converted. */
+const price = (name: string) => numeric(name, { precision: 12, scale: 2, mode: "number" });
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Enums
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const regionEnum = pgEnum("region", ["nz", "au", "lk", "global"]);
+export const currencyEnum = pgEnum("currency", ["LKR", "NZD", "AUD", "USD"]);
+
+/** `restricted` is the 13-15 account waiting on a parent to approve consent. */
+export const userStatusEnum = pgEnum("user_status", ["active", "restricted", "suspended"]);
+
+export const consentKindEnum = pgEnum("consent_kind", ["parental", "self"]);
+export const consentStatusEnum = pgEnum("consent_status", [
+  "pending",
+  "approved",
+  "declined",
+  "expired",
+]);
+
+export const teacherStatusEnum = pgEnum("teacher_status", [
+  "draft",
+  "submitted",
+  "under_review",
+  "needs_info",
+  "approved",
+  "rejected",
+]);
+
+export const teacherDocumentKindEnum = pgEnum("teacher_document_kind", [
+  "identity",
+  "selfie",
+  "qualification",
+  "police_vet",
+  "teaching_council_cert",
+  "wwcc",
+  "police_clearance",
+  "child_safety_declaration",
+]);
+
+export const documentReviewStatusEnum = pgEnum("document_review_status", [
+  "pending",
+  "accepted",
+  "rejected",
+]);
+
+export const gigTypeEnum = pgEnum("gig_type", ["one_on_one", "group"]);
+export const gigStatusEnum = pgEnum("gig_status", ["draft", "live", "paused", "removed"]);
+
+export const availabilityExceptionKindEnum = pgEnum("availability_exception_kind", [
+  "block",
+  "override",
+]);
+
+export const bookingStatusEnum = pgEnum("booking_status", [
+  "pending",
+  "confirmed",
+  "cancelled",
+  "completed",
+  "no_show",
+  "refunded",
+]);
+
+export const lessonSessionStatusEnum = pgEnum("lesson_session_status", [
+  "scheduled",
+  "live",
+  "completed",
+  "cancelled",
+]);
+
+export const participantRoleEnum = pgEnum("participant_role", ["student", "teacher", "admin"]);
+
+export const paymentProviderEnum = pgEnum("payment_provider", [
+  "payhere",
+  "stripe",
+  "paypal",
+  "manual",
+  "simulated",
+]);
+
+export const paymentStatusEnum = pgEnum("payment_status", [
+  "pending",
+  "paid",
+  "failed",
+  "refunded",
+  "partially_refunded",
+  "cancelled",
+]);
+
+export const conversationSourceEnum = pgEnum("conversation_source", [
+  "booking",
+  "custom_request",
+]);
+
+export const customRequestStatusEnum = pgEnum("custom_request_status", [
+  "open",
+  "offered",
+  "accepted",
+  "declined",
+  "expired",
+  "withdrawn",
+]);
+
+export const offerStatusEnum = pgEnum("offer_status", [
+  "sent",
+  "accepted",
+  "declined",
+  "expired",
+  "withdrawn",
+]);
+
+export const ledgerEntryTypeEnum = pgEnum("ledger_entry_type", [
+  "booking",
+  "refund",
+  "adjustment",
+]);
+
+export const payoutBatchStatusEnum = pgEnum("payout_batch_status", [
+  "draft",
+  "ready",
+  "paid",
+  "cancelled",
+]);
+
+export const reportTargetEnum = pgEnum("report_target", ["message", "lesson", "profile", "gig"]);
+
+/** The HDCA workflow: acknowledge, notify the author, wait, then decide. */
+export const reportStateEnum = pgEnum("report_state", [
+  "received",
+  "author_notified",
+  "awaiting_response",
+  "takedown",
+  "kept",
+  "dismissed",
+]);
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Better Auth core tables
+
+   Shapes are dictated by better-auth 1.7's own table definitions. Do not
+   rename the JS properties: the Drizzle adapter reads them by name. `issuer`
+   and the compound unique on (issuer, account_id) are 1.7-specific, and
+   sign-up fails without them.
+
+   The extra Lemon Learning columns on `user` are declared to Better Auth as
+   `additionalFields` in src/lib/auth.ts. They live on the same row so the age
+   gate and role checks need no join.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const user = pgTable("user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+
+  /** ISO date, no zone. Age is computed from it, never stored. */
+  dateOfBirth: date("date_of_birth", { mode: "string" }),
+
+  region: regionEnum("region").notNull().default("global"),
+  timezone: text("timezone"),
+
+  /* One account can hold several roles. Everyone starts as a student. */
+  isStudent: boolean("is_student").notNull().default(true),
+  isTeacher: boolean("is_teacher").notNull().default(false),
+  isAdmin: boolean("is_admin").notNull().default(false),
+
+  status: userStatusEnum("status").notNull().default("active"),
+  suspendedAt: ts("suspended_at"),
+  suspendedReason: text("suspended_reason"),
+
+  /* Parent contact is captured for every under-18 account, whether or not the
+     parent has to approve anything (16-17 self-consent still records it). */
+  parentName: text("parent_name"),
+  parentEmail: text("parent_email"),
+
+  /* A mirror of the current row in `consents`, kept in step inside the same
+     transaction. The consents table is the source of truth; this column
+     exists so the booking, chat and lesson gates cost one column read. */
+  consentStatus: consentStatusEnum("consent_status"),
+
+  ...stamps,
+});
+
+export const session = pgTable(
+  "session",
+  {
+    id: text("id").primaryKey(),
+    expiresAt: ts("expires_at").notNull(),
+    token: text("token").notNull().unique(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    ...stamps,
+  },
+  (t) => [index("session_user_id_idx").on(t.userId)],
+);
+
+export const account = pgTable(
+  "account",
+  {
+    id: text("id").primaryKey(),
+    issuer: text("issuer").notNull(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: ts("access_token_expires_at"),
+    refreshTokenExpiresAt: ts("refresh_token_expires_at"),
+    scope: text("scope"),
+    /** Email/password hash. Only ever set on the `credential` provider row. */
+    password: text("password"),
+    ...stamps,
+  },
+  (t) => [
+    uniqueIndex("account_issuer_account_id_uidx").on(t.issuer, t.accountId),
+    index("account_user_id_idx").on(t.userId),
+  ],
+);
+
+/** Short-lived token store: email verification, password reset, OAuth state. */
+export const verification = pgTable(
+  "verification",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    ...stamps,
+  },
+  (t) => [index("verification_identifier_idx").on(t.identifier)],
+);
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Consent
+
+   Under 13 is refused at signup and never reaches this table. 13-15 gets a
+   `parental` row that starts `pending` and only an emailed token can approve.
+   16-17 gets a `self` row, already approved, with the parent contact recorded
+   alongside it. 18+ gets a `self` row too, so the audit trail is uniform.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const consents = pgTable(
+  "consents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: consentKindEnum("kind").notNull(),
+    status: consentStatusEnum("status").notNull().default("pending"),
+
+    parentName: text("parent_name"),
+    parentEmail: text("parent_email"),
+
+    /** Null for self-consent; the emailed link carries this for parental. */
+    token: text("token").unique(),
+
+    /** What was agreed to: the account, data collection, lesson recording. */
+    scope: jsonb("scope").$type<string[]>().notNull().default([]),
+
+    requestedAt: ts("requested_at").notNull().defaultNow(),
+    respondedAt: ts("responded_at"),
+    expiresAt: ts("expires_at"),
+    remindedAt: ts("reminded_at"),
+
+    /* Who clicked approve, for the audit trail. */
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+
+    ...stamps,
+  },
+  (t) => [
+    index("consents_user_id_idx").on(t.userId),
+    index("consents_status_idx").on(t.status),
+  ],
+);
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Teachers
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const teacherProfiles = pgTable(
+  "teacher_profiles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .unique()
+      .references(() => user.id, { onDelete: "cascade" }),
+
+    slug: text("slug").notNull().unique(),
+    displayName: text("display_name").notNull(),
+    headline: text("headline"),
+    bio: text("bio"),
+
+    /** Public asset. Never the private teacher-documents area. */
+    photoPath: text("photo_path"),
+    introVideoUrl: text("intro_video_url"),
+
+    subjects: jsonb("subjects").$type<string[]>().notNull().default([]),
+    curricula: jsonb("curricula").$type<string[]>().notNull().default([]),
+    languages: jsonb("languages").$type<string[]>().notNull().default([]),
+
+    /** ISO 3166-1 alpha-2. Decides which safety document is required. */
+    country: text("country"),
+    timezone: text("timezone").notNull().default("Pacific/Auckland"),
+
+    status: teacherStatusEnum("status").notNull().default("draft"),
+    /** Approval flips this. Public pages show approved AND live only. */
+    isLive: boolean("is_live").notNull().default(false),
+    /** Seeded launch content, deletable from /admin. */
+    isMock: boolean("is_mock").notNull().default(false),
+
+    adminNotes: text("admin_notes"),
+    submittedAt: ts("submitted_at"),
+    verifiedAt: ts("verified_at"),
+    verifiedBy: text("verified_by").references(() => user.id, { onDelete: "set null" }),
+
+    ...stamps,
+  },
+  (t) => [
+    index("teacher_profiles_status_idx").on(t.status),
+    index("teacher_profiles_is_live_idx").on(t.isLive),
+  ],
+);
+
+export const teacherDocuments = pgTable(
+  "teacher_documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    teacherProfileId: uuid("teacher_profile_id")
+      .notNull()
+      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
+
+    kind: teacherDocumentKindEnum("kind").notNull(),
+
+    /** Path inside the private storage adapter, never a public URL. */
+    storagePath: text("storage_path").notNull(),
+    originalFilename: text("original_filename"),
+    contentType: text("content_type"),
+    byteSize: integer("byte_size"),
+
+    issuedAt: date("issued_at", { mode: "string" }),
+    /** Tracked so /admin can chase renewals before a check lapses. */
+    expiresAt: date("expires_at", { mode: "string" }),
+
+    reviewStatus: documentReviewStatusEnum("review_status").notNull().default("pending"),
+    reviewNotes: text("review_notes"),
+    reviewedBy: text("reviewed_by").references(() => user.id, { onDelete: "set null" }),
+    reviewedAt: ts("reviewed_at"),
+
+    ...stamps,
+  },
+  (t) => [
+    index("teacher_documents_profile_idx").on(t.teacherProfileId),
+    index("teacher_documents_expires_at_idx").on(t.expiresAt),
+  ],
+);
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Gigs
+
+   Four prices, set by the teacher, one per currency. There is deliberately no
+   base price and no conversion rate: the gig editor shows FX hints, but what
+   a student pays is always the number the teacher typed for that currency.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const gigs = pgTable(
+  "gigs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    teacherProfileId: uuid("teacher_profile_id")
+      .notNull()
+      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
+
+    slug: text("slug").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    subject: text("subject").notNull(),
+    curricula: jsonb("curricula").$type<string[]>().notNull().default([]),
+
+    durationMinutes: integer("duration_minutes").notNull().default(60),
+    type: gigTypeEnum("type").notNull().default("one_on_one"),
+    /** Group gigs only. Null on one-to-one. */
+    seatCapacity: integer("seat_capacity"),
+
+    priceLkr: price("price_lkr").notNull().default(0),
+    priceNzd: price("price_nzd").notNull().default(0),
+    priceAud: price("price_aud").notNull().default(0),
+    priceUsd: price("price_usd").notNull().default(0),
+
+    status: gigStatusEnum("status").notNull().default("draft"),
+    isMock: boolean("is_mock").notNull().default(false),
+
+    ...stamps,
+  },
+  (t) => [
+    uniqueIndex("gigs_teacher_slug_uidx").on(t.teacherProfileId, t.slug),
+    index("gigs_status_idx").on(t.status),
+    index("gigs_subject_idx").on(t.subject),
+  ],
+);
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Availability
+
+   Minutes from local midnight rather than a time column: it survives daylight
+   saving cleanly, and a window that crosses midnight is just an end past 1440.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const availabilityRules = pgTable(
+  "availability_rules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    teacherProfileId: uuid("teacher_profile_id")
+      .notNull()
+      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
+
+    /** 0 is Sunday, matching JavaScript's getDay(). */
+    weekday: integer("weekday").notNull(),
+    startMinute: integer("start_minute").notNull(),
+    endMinute: integer("end_minute").notNull(),
+    /** The teacher's zone at the time the rule was written. */
+    timezone: text("timezone").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+
+    ...stamps,
+  },
+  (t) => [index("availability_rules_profile_idx").on(t.teacherProfileId)],
+);
+
+export const availabilityExceptions = pgTable(
+  "availability_exceptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    teacherProfileId: uuid("teacher_profile_id")
+      .notNull()
+      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
+
+    date: date("date", { mode: "string" }).notNull(),
+    kind: availabilityExceptionKindEnum("kind").notNull(),
+    /** Null on a whole-day block; set when overriding the day's hours. */
+    startMinute: integer("start_minute"),
+    endMinute: integer("end_minute"),
+    note: text("note"),
+
+    ...stamps,
+  },
+  (t) => [index("availability_exceptions_profile_date_idx").on(t.teacherProfileId, t.date)],
+);
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Lessons
+
+   One lesson session, many bookings. That is already true for group gigs and
+   costs nothing for one-to-one, so the shape lands now rather than in S7.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const lessonSessions = pgTable(
+  "lesson_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    teacherProfileId: uuid("teacher_profile_id").references(() => teacherProfiles.id, {
+      onDelete: "set null",
+    }),
+    gigId: uuid("gig_id").references(() => gigs.id, { onDelete: "set null" }),
+
+    status: lessonSessionStatusEnum("status").notNull().default("scheduled"),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+
+    /* Whereby Embedded. The room is created on payment success, never in the
+       browser, and the host url is the teacher's alone. */
+    wherebyMeetingId: text("whereby_meeting_id"),
+    wherebyRoomName: text("whereby_room_name"),
+    roomUrl: text("room_url"),
+    hostRoomUrl: text("host_room_url"),
+
+    recordingId: text("recording_id"),
+    recordingStatus: text("recording_status"),
+    recordingAvailableAt: ts("recording_available_at"),
+    /** Exempts this recording from the 30-day sweep. */
+    hold: boolean("hold").notNull().default(false),
+    /** When the retention job may delete the recording. */
+    deleteAfter: ts("delete_after"),
+    recordingDeletedAt: ts("recording_deleted_at"),
+
+    /** Student reminders are per booking; the teacher's is per session. */
+    teacherReminder24SentAt: ts("teacher_reminder_24_sent_at"),
+    teacherReminder1SentAt: ts("teacher_reminder_1_sent_at"),
+
+    ...stamps,
+  },
+  (t) => [
+    index("lesson_sessions_starts_at_idx").on(t.startsAt),
+    index("lesson_sessions_status_idx").on(t.status),
+  ],
+);
+
+export const lessonSessionParticipants = pgTable(
+  "lesson_session_participants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    lessonSessionId: uuid("lesson_session_id")
+      .notNull()
+      .references(() => lessonSessions.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    role: participantRoleEnum("role").notNull(),
+
+    /* One row per join interval, so a dropped connection reads as two
+       intervals rather than overwriting the first. */
+    joinedAt: ts("joined_at"),
+    leftAt: ts("left_at"),
+    /** Whereby's own client id, used to pair a leave with its join. */
+    clientId: text("client_id"),
+    displayName: text("display_name"),
+
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("lesson_session_participants_session_idx").on(t.lessonSessionId),
+    index("lesson_session_participants_user_idx").on(t.userId),
+  ],
+);
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Bookings
+
+   The student and gig references are nullable on purpose: the pre-pivot
+   booking wizard still writes guest rows with no account behind them, and it
+   keeps working until S4 replaces it.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const bookings = pgTable(
+  "bookings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** LL- prefixed, quoted by the student in support. */
+    reference: text("reference").notNull().unique(),
+
+    studentId: text("student_id").references(() => user.id, { onDelete: "set null" }),
+    gigId: uuid("gig_id").references(() => gigs.id, { onDelete: "set null" }),
+    teacherProfileId: uuid("teacher_profile_id").references(() => teacherProfiles.id, {
+      onDelete: "set null",
+    }),
+    lessonSessionId: uuid("lesson_session_id").references(() => lessonSessions.id, {
+      onDelete: "set null",
+    }),
+
+    status: bookingStatusEnum("status").notNull().default("pending"),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+    /** The student's zone at the time of booking, for receipts and reminders. */
+    timezone: text("timezone").notNull().default("Pacific/Auckland"),
+
+    region: regionEnum("region"),
+    currency: currencyEnum("currency"),
+    amountMinor: integer("amount_minor"),
+    commissionMinor: integer("commission_minor"),
+    /** Always 1 today. Group seats stay one row per student. */
+    seatCount: integer("seat_count").notNull().default(1),
+
+    /* Legacy single-tutor wizard fields. S4 retires the flow that writes
+       them; they stay nullable so old rows keep their detail. */
+    guestName: text("guest_name"),
+    guestEmail: text("guest_email"),
+    guestPhone: text("guest_phone"),
+    guestCountry: text("guest_country"),
+    guestSubject: text("guest_subject"),
+    guestNotes: text("guest_notes"),
+    packageId: text("package_id"),
+    packageLabel: text("package_label"),
+
+    cancelledAt: ts("cancelled_at"),
+    cancelledBy: text("cancelled_by").references(() => user.id, { onDelete: "set null" }),
+    cancellationReason: text("cancellation_reason"),
+    /** The teacher waiving the under-24-hour forfeit. */
+    feeWaived: boolean("fee_waived").notNull().default(false),
+
+    reminder24SentAt: ts("reminder_24_sent_at"),
+    reminder1SentAt: ts("reminder_1_sent_at"),
+
+    ...stamps,
+  },
+  (t) => [
+    index("bookings_student_idx").on(t.studentId),
+    index("bookings_session_idx").on(t.lessonSessionId),
+    index("bookings_starts_at_idx").on(t.startsAt),
+    index("bookings_status_idx").on(t.status),
+  ],
+);
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Money
+
+   `payments` is what a provider charged. `ledger_entries` is what the platform
+   and the teacher each earned from it. They are separate because a refund
+   changes the ledger without erasing the payment.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const payments = pgTable(
+  "payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+
+    provider: paymentProviderEnum("provider").notNull(),
+    status: paymentStatusEnum("status").notNull().default("pending"),
+
+    /** Our order id, the LL- reference sent to the provider. */
+    orderId: text("order_id"),
+    /** The provider's own id, used to make webhook replays idempotent. */
+    providerPaymentId: text("provider_payment_id"),
+
+    amountMinor: integer("amount_minor").notNull(),
+    currency: currencyEnum("currency").notNull(),
+    region: regionEnum("region"),
+
+    refundedMinor: integer("refunded_minor").notNull().default(0),
+    paidAt: ts("paid_at"),
+    refundedAt: ts("refunded_at"),
+    failureReason: text("failure_reason"),
+    /** The raw notify or webhook body, kept for reconciliation. */
+    rawPayload: jsonb("raw_payload"),
+
+    ...stamps,
+  },
+  (t) => [
+    uniqueIndex("payments_provider_payment_uidx").on(t.provider, t.providerPaymentId),
+    index("payments_order_id_idx").on(t.orderId),
+    index("payments_booking_idx").on(t.bookingId),
+  ],
+);
+
+export const ledgerEntries = pgTable(
+  "ledger_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
+    paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "set null" }),
+    teacherProfileId: uuid("teacher_profile_id").references(() => teacherProfiles.id, {
+      onDelete: "set null",
+    }),
+    /* Declared below; the arrow keeps the reference lazy so the order of
+       declarations in this file does not matter. */
+    payoutBatchId: uuid("payout_batch_id").references(() => payoutBatches.id, {
+      onDelete: "set null",
+    }),
+
+    type: ledgerEntryTypeEnum("type").notNull().default("booking"),
+    /** gross - commission = net. 20% commission, in minor units. */
+    grossMinor: integer("gross_minor").notNull(),
+    commissionMinor: integer("commission_minor").notNull(),
+    netMinor: integer("net_minor").notNull(),
+    currency: currencyEnum("currency").notNull(),
+
+    /** End of the dispute window; a batch may not pick a row up before this. */
+    availableAt: ts("available_at"),
+    note: text("note"),
+
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("ledger_entries_teacher_idx").on(t.teacherProfileId),
+    index("ledger_entries_batch_idx").on(t.payoutBatchId),
+  ],
+);
+
+export const payoutBatches = pgTable(
+  "payout_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    reference: text("reference").notNull().unique(),
+    currency: currencyEnum("currency").notNull(),
+
+    periodStart: ts("period_start"),
+    periodEnd: ts("period_end"),
+
+    status: payoutBatchStatusEnum("status").notNull().default("draft"),
+    totalNetMinor: integer("total_net_minor").notNull().default(0),
+
+    exportedAt: ts("exported_at"),
+    paidAt: ts("paid_at"),
+    paidBy: text("paid_by").references(() => user.id, { onDelete: "set null" }),
+    notes: text("notes"),
+
+    ...stamps,
+  },
+  (t) => [index("payout_batches_status_idx").on(t.status)],
+);
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Chat, custom offers and reports
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const customRequests = pgTable(
+  "custom_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    teacherProfileId: uuid("teacher_profile_id")
+      .notNull()
+      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
+
+    subject: text("subject").notNull(),
+    goals: text("goals"),
+    preferredSchedule: text("preferred_schedule"),
+    sessionsPerWeek: integer("sessions_per_week"),
+    /** Optional. Minor units in the student's active currency. */
+    budgetMinor: integer("budget_minor"),
+    budgetCurrency: currencyEnum("budget_currency"),
+
+    status: customRequestStatusEnum("status").notNull().default("open"),
+
+    ...stamps,
+  },
+  (t) => [index("custom_requests_teacher_idx").on(t.teacherProfileId)],
+);
+
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    teacherProfileId: uuid("teacher_profile_id")
+      .notNull()
+      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
+
+    /* A thread needs a reason to exist: a booking, or a custom request. There
+       are no cold messages to a child. */
+    source: conversationSourceEnum("source").notNull(),
+    bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
+    customRequestId: uuid("custom_request_id").references(() => customRequests.id, {
+      onDelete: "set null",
+    }),
+
+    lastMessageAt: ts("last_message_at"),
+    studentLastReadAt: ts("student_last_read_at"),
+    teacherLastReadAt: ts("teacher_last_read_at"),
+
+    /** One notification email per recipient per conversation per 30 minutes. */
+    studentNotifiedAt: ts("student_notified_at"),
+    teacherNotifiedAt: ts("teacher_notified_at"),
+
+    ...stamps,
+  },
+  (t) => [
+    index("conversations_student_idx").on(t.studentId),
+    index("conversations_teacher_idx").on(t.teacherProfileId),
+    index("conversations_last_message_idx").on(t.lastMessageAt),
+  ],
+);
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    senderId: text("sender_id").references(() => user.id, { onDelete: "set null" }),
+
+    body: text("body").notNull(),
+
+    /* A blocked message is stored but never delivered: the recipient does not
+       see it, it sends no email, and it does not move last_message_at. */
+    blocked: boolean("blocked").notNull().default(false),
+    filterMatches: jsonb("filter_matches").$type<string[]>(),
+
+    readAt: ts("read_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("messages_conversation_idx").on(t.conversationId, t.createdAt)],
+);
+
+export const offers = pgTable(
+  "offers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    customRequestId: uuid("custom_request_id").references(() => customRequests.id, {
+      onDelete: "set null",
+    }),
+    teacherProfileId: uuid("teacher_profile_id")
+      .notNull()
+      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
+    gigId: uuid("gig_id").references(() => gigs.id, { onDelete: "set null" }),
+
+    sessionsCount: integer("sessions_count").notNull(),
+    durationMinutes: integer("duration_minutes").notNull(),
+    /** Concrete ISO instants, so accepting needs no further input. */
+    proposedTimes: jsonb("proposed_times").$type<string[]>().notNull().default([]),
+
+    totalMinor: integer("total_minor").notNull(),
+    currency: currencyEnum("currency").notNull(),
+
+    status: offerStatusEnum("status").notNull().default("sent"),
+    expiresAt: ts("expires_at"),
+    respondedAt: ts("responded_at"),
+
+    ...stamps,
+  },
+  (t) => [index("offers_conversation_idx").on(t.conversationId)],
+);
+
+export const reports = pgTable(
+  "reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    reporterId: text("reporter_id").references(() => user.id, { onDelete: "set null" }),
+
+    targetType: reportTargetEnum("target_type").notNull(),
+    messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
+    lessonSessionId: uuid("lesson_session_id").references(() => lessonSessions.id, {
+      onDelete: "set null",
+    }),
+    teacherProfileId: uuid("teacher_profile_id").references(() => teacherProfiles.id, {
+      onDelete: "set null",
+    }),
+    targetUserId: text("target_user_id").references(() => user.id, { onDelete: "set null" }),
+
+    reason: text("reason").notNull(),
+    detail: text("detail"),
+
+    /* HDCA timestamps. Each transition is stamped, never inferred. */
+    state: reportStateEnum("state").notNull().default("received"),
+    receivedAt: ts("received_at").notNull().defaultNow(),
+    authorNotifiedAt: ts("author_notified_at"),
+    responseDueAt: ts("response_due_at"),
+    respondedAt: ts("responded_at"),
+    resolvedAt: ts("resolved_at"),
+    outcome: text("outcome"),
+    handledBy: text("handled_by").references(() => user.id, { onDelete: "set null" }),
+
+    ...stamps,
+  },
+  (t) => [index("reports_state_idx").on(t.state)],
+);
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Audit
+
+   Every admin action that touches a person: approvals, recording views,
+   refunds, suspensions, payout batches.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
+    action: text("action").notNull(),
+    entityType: text("entity_type"),
+    entityId: text("entity_id"),
+    detail: jsonb("detail"),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("audit_log_actor_idx").on(t.actorId),
+    index("audit_log_entity_idx").on(t.entityType, t.entityId),
+    index("audit_log_created_at_idx").on(t.createdAt),
+  ],
+);
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Row types
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export type User = typeof user.$inferSelect;
+export type NewUser = typeof user.$inferInsert;
+export type Consent = typeof consents.$inferSelect;
+export type NewConsent = typeof consents.$inferInsert;
+export type TeacherProfile = typeof teacherProfiles.$inferSelect;
+export type TeacherDocument = typeof teacherDocuments.$inferSelect;
+export type Gig = typeof gigs.$inferSelect;
+export type Booking = typeof bookings.$inferSelect;
+export type NewBooking = typeof bookings.$inferInsert;
+export type LessonSession = typeof lessonSessions.$inferSelect;
+export type Payment = typeof payments.$inferSelect;
+export type NewPayment = typeof payments.$inferInsert;
+export type LedgerEntry = typeof ledgerEntries.$inferSelect;
+export type Conversation = typeof conversations.$inferSelect;
+export type Message = typeof messages.$inferSelect;
+export type Offer = typeof offers.$inferSelect;
+export type Report = typeof reports.$inferSelect;
+export type AuditLogEntry = typeof auditLog.$inferSelect;
+
+export type Region = (typeof regionEnum.enumValues)[number];
+export type Currency = (typeof currencyEnum.enumValues)[number];

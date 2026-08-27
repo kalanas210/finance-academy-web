@@ -1,0 +1,84 @@
+import "server-only";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import * as schema from "./schema";
+
+/**
+ * The database connection.
+ *
+ * Postgres is optional in the same way PayHere and Google Calendar are: with
+ * no DATABASE_URL the site still boots and every marketing page renders. What
+ * changes is that persistence becomes a logged no-op, so a fresh clone can be
+ * demoed before anyone runs Docker. Call `dbConfigured()` before touching the
+ * database, exactly as the API routes call `payhereConfigured()`.
+ */
+
+export function dbConfigured() {
+  return Boolean(process.env.DATABASE_URL);
+}
+
+/** What `docker compose up -d` gives you, and the fallback when nothing is set. */
+const LOCAL_URL = "postgres://postgres:postgres@localhost:5432/lemon";
+
+/* Next's dev server re-evaluates modules on every hot reload. Without a global
+   handle each reload would open a fresh pool and Postgres would run out of
+   connections after a dozen edits. */
+const globalForDb = globalThis as unknown as {
+  __lemonPg?: ReturnType<typeof postgres>;
+  __lemonDb?: ReturnType<typeof buildDb>;
+};
+
+function client() {
+  if (!globalForDb.__lemonPg) {
+    globalForDb.__lemonPg = postgres(process.env.DATABASE_URL ?? LOCAL_URL, {
+      max: 10,
+      /* The app talks to Postgres directly, not through a transaction pooler,
+         so prepared statements stay on. */
+      prepare: true,
+    });
+  }
+  return globalForDb.__lemonPg;
+}
+
+function buildDb() {
+  return drizzle(client(), { schema });
+}
+
+/**
+ * The Drizzle client, unconditionally.
+ *
+ * postgres.js opens no socket until the first query, so building this costs
+ * nothing when the database is absent. It exists because Better Auth needs an
+ * adapter at module load, before any request has told us whether Postgres is
+ * reachable. Everywhere else, prefer `getDb()` and handle the null.
+ */
+export function unsafeDb() {
+  if (!globalForDb.__lemonDb) globalForDb.__lemonDb = buildDb();
+  return globalForDb.__lemonDb;
+}
+
+/**
+ * Returns the Drizzle client, or null when no DATABASE_URL is set.
+ *
+ * Nothing is connected until the first query, so importing this module from a
+ * route that never touches the database costs nothing.
+ */
+export function getDb() {
+  if (!dbConfigured()) return null;
+  return unsafeDb();
+}
+
+/**
+ * The same client, but it throws instead of returning null. Use it in code
+ * that has already checked `dbConfigured()` and would rather not re-narrow.
+ */
+export function requireDb() {
+  const db = getDb();
+  if (!db) {
+    throw new Error("DATABASE_URL is not set. Run `docker compose up -d` and set it in .env.local.");
+  }
+  return db;
+}
+
+export { schema };
+export * from "./schema";

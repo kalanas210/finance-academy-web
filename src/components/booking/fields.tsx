@@ -42,13 +42,33 @@ export function Field({
         {required ? <span className="text-brand-500">*</span> : null}
       </label>
       {children}
+      {/* The ids let the control point at whichever of these is showing, so a
+          screen reader reads the error with the field instead of leaving the
+          reader to find it. */}
       {error ? (
-        <p className="mt-1.5 text-[0.78rem] font-medium text-red-600">{error}</p>
+        <p id={`${htmlFor}-error`} className="mt-1.5 text-[0.78rem] font-medium text-red-600">
+          {error}
+        </p>
       ) : hint ? (
-        <p className="mt-1.5 text-[0.78rem] text-ink-400">{hint}</p>
+        <p id={`${htmlFor}-hint`} className="mt-1.5 text-[0.78rem] text-ink-400">
+          {hint}
+        </p>
       ) : null}
     </div>
   );
+}
+
+/**
+ * Ties a control to its message.
+ *
+ * Field renders the error and hint with predictable ids, so each control can
+ * describe itself without the caller having to wire anything up. A caller that
+ * passes its own aria-describedby keeps it, with ours appended.
+ */
+function describedBy(id: string | undefined, error: string | undefined, own?: string) {
+  if (!id) return own;
+  const mine = error ? `${id}-error` : `${id}-hint`;
+  return own ? `${own} ${mine}` : mine;
 }
 
 export function TextInput({
@@ -56,7 +76,14 @@ export function TextInput({
   className,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & { error?: string }) {
-  return <input className={cn(control, "h-12", tone(error), className)} {...props} />;
+  return (
+    <input
+      className={cn(control, "h-12", tone(error), className)}
+      aria-invalid={error ? true : undefined}
+      {...props}
+      aria-describedby={describedBy(props.id, error, props["aria-describedby"])}
+    />
+  );
 }
 
 export function TextArea({
@@ -64,7 +91,14 @@ export function TextArea({
   className,
   ...props
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & { error?: string }) {
-  return <textarea className={cn(control, "py-3", tone(error), className)} {...props} />;
+  return (
+    <textarea
+      className={cn(control, "py-3", tone(error), className)}
+      aria-invalid={error ? true : undefined}
+      {...props}
+      aria-describedby={describedBy(props.id, error, props["aria-describedby"])}
+    />
+  );
 }
 
 export function Select({
@@ -77,7 +111,9 @@ export function Select({
     <div className="relative">
       <select
         className={cn(control, "h-12 appearance-none pr-10", tone(error), className)}
+        aria-invalid={error ? true : undefined}
         {...props}
+        aria-describedby={describedBy(props.id, error, props["aria-describedby"])}
       >
         {children}
       </select>

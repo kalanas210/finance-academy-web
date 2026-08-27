@@ -4,8 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Mail, Menu, Phone, X } from "lucide-react";
-import { nav, site } from "@/lib/site";
+import { Mail, Menu, Phone, UserRound, X } from "lucide-react";
+import { accountNav, nav, site } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import { LemonMark } from "@/components/ui/brand-icons";
 import { Arrow, ButtonLink } from "@/components/ui/button";
@@ -107,6 +107,21 @@ export function SiteHeader() {
             </nav>
 
             <div className="flex items-center gap-3">
+              {/* The app entry, kept visually quieter than the booking CTA so
+                  the primary action on the page stays the primary action. */}
+              <Link
+                href={accountNav.href}
+                className={cn(
+                  "hidden items-center gap-2 py-2 text-[0.9rem] font-semibold transition-colors duration-200 min-[960px]:flex",
+                  pathname.startsWith(accountNav.href)
+                    ? "text-pine-800"
+                    : "text-ink-500 hover:text-ink-900",
+                )}
+              >
+                <UserRound className="size-[1.05rem]" />
+                {accountNav.label}
+              </Link>
+
               <ButtonLink href="/book" size="sm" className="hidden sm:inline-flex">
                 Book a Session <Arrow />
               </ButtonLink>
@@ -176,6 +191,19 @@ export function SiteHeader() {
                     </Link>
                   );
                 })}
+
+                <Link
+                  href={accountNav.href}
+                  className={cn(
+                    "flex items-center justify-between border-b border-line py-4 text-lg font-semibold transition-colors",
+                    pathname.startsWith(accountNav.href)
+                      ? "text-pine-700"
+                      : "text-ink-800 hover:text-ink-900",
+                  )}
+                >
+                  {accountNav.label}
+                  <UserRound className="size-[1.15rem] text-ink-300" />
+                </Link>
               </nav>
 
               <div className="mt-8 flex flex-col gap-3">

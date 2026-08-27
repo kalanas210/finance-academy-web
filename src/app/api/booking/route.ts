@@ -3,6 +3,8 @@ import { addMinutes, format } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
 import type { BookingRequest, BookingResult } from "@/lib/booking-types";
 import { buildIcs, googleCalendarUrl } from "@/lib/calendar-links";
+import { dbConfigured, getDb } from "@/lib/db";
+import { bookings, payments } from "@/lib/db/schema";
 import { createCalendarEvent, googleConfigured } from "@/lib/google-calendar";
 import { site } from "@/lib/site";
 
@@ -14,11 +16,140 @@ function reference() {
     .toString(36)
     .toUpperCase()
     .padStart(3, "0");
-  return `JP-${stamp}${rand}`;
+  return `LL-${stamp}${rand}`;
 }
 
 function isEmail(value: unknown): value is string {
   return typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
+}
+
+/**
+ * Trims a client-supplied string to a sane length, or null when it is empty.
+ *
+ * This route takes an unauthenticated POST and writes it to the database, so
+ * every text column needs a ceiling. Truncating rather than rejecting is
+ * deliberate: the caller has already paid by this point, and losing the tail
+ * of an over-long note is better than losing the booking.
+ */
+function cap(value: unknown, max: number) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, max) : null;
+}
+
+/**
+ * Persists the legacy wizard's booking.
+ *
+ * This is a stopgap. The wizard still creates the booking from the browser's
+ * success callback, which is the lost-booking bug S4 fixes by moving creation
+ * behind the payment webhook. Until then, at least the row exists, so a
+ * booking that the browser then drops is recoverable from the database rather
+ * than only from a log line.
+ *
+ * It never fails the request: the student has already paid by the time we get
+ * here, and a database hiccup must not turn a completed payment into an error
+ * page. Failures log the whole booking, exactly like the calendar path.
+ */
+async function persistBooking({
+  reference,
+  body,
+  start,
+  end,
+}: {
+  reference: string;
+  body: BookingRequest;
+  start: Date;
+  end: Date;
+}) {
+  if (!dbConfigured()) return;
+  const db = getDb();
+  if (!db) return;
+
+  const priceLKR = Number.isFinite(Number(body.priceLKR)) ? Math.max(0, Number(body.priceLKR)) : 0;
+  const amountMinor = Math.round(priceLKR * 100);
+  const paymentStatus = body.payment?.status ?? "DEMO";
+
+  /* What the payment row says must describe what actually happened, not what
+     the server happens to be configured for. The wizard falls back to its
+     simulated path whenever payhere.js fails to load, which can happen in
+     production with real credentials installed (an ad blocker is enough). If
+     the provider were read from payhereConfigured(), that unpaid checkout
+     would be indistinguishable from a settled PayHere charge, and S7 would
+     later pay a teacher out of it. */
+  const provider =
+    paymentStatus === "FREE" ? "manual" : paymentStatus === "DEMO" ? "simulated" : "payhere";
+  const settled = paymentStatus === "PAID" || paymentStatus === "FREE";
+
+  /* The wizard sends the literal string "FREE" as the payment id for the free
+     discovery session, which is a constant sitting under a unique index on
+     (provider, provider_payment_id). Left alone, the second free booking ever
+     made would collide, roll back the whole transaction, and lose the booking
+     row with it. Postgres treats NULLs as distinct, so null is the honest
+     value for "the provider gave us no id". */
+  const providerPaymentId =
+    body.payment?.paymentId && body.payment.paymentId !== "FREE" ? body.payment.paymentId : null;
+
+  try {
+    await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(bookings)
+        .values({
+          reference,
+          status: "confirmed",
+          startsAt: start,
+          endsAt: end,
+          timezone: body.timezone || "Pacific/Auckland",
+          region: "lk",
+          currency: "LKR",
+          amountMinor,
+          /* 20% platform commission, the locked rate. */
+          commissionMinor: Math.round(amountMinor * 0.2),
+          guestName: cap(body.student.name, 200),
+          guestEmail: cap(body.student.email, 320),
+          guestPhone: cap(body.student.phone, 40),
+          guestCountry: cap(body.student.country, 100),
+          guestSubject: cap(body.student.subject, 200),
+          guestNotes: cap(body.student.notes, 2000),
+          packageId: cap(body.packageId, 100),
+          packageLabel: cap(body.packageName, 200),
+        })
+        .returning({ id: bookings.id });
+
+      await tx
+        .insert(payments)
+        .values({
+          bookingId: row.id,
+          provider,
+          status: settled ? "paid" : "pending",
+          orderId: cap(body.payment?.orderId, 100) ?? reference,
+          providerPaymentId,
+          amountMinor,
+          currency: "LKR",
+          region: "lk",
+          paidAt: settled ? new Date() : null,
+          rawPayload: body.payment ?? null,
+        })
+        /* A replayed notification must be a no-op, not something that takes
+           the booking row down with it. */
+        .onConflictDoNothing({
+          target: [payments.provider, payments.providerPaymentId],
+        });
+    });
+  } catch (error) {
+    console.error(
+      "[booking] PAID BUT NOT PERSISTED, create this booking by hand:",
+      JSON.stringify({
+        reference,
+        payment: body.payment,
+        package: body.packageName,
+        student: body.student,
+        startISO: start.toISOString(),
+        endISO: end.toISOString(),
+        timezone: body.timezone,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
+  }
 }
 
 export async function POST(request: Request) {
@@ -67,6 +198,8 @@ export async function POST(request: Request) {
   ]
     .filter(Boolean)
     .join("\n");
+
+  await persistBooking({ reference: ref, body, start, end });
 
   let meetingLink = "";
   let calendarMode: BookingResult["calendarMode"] = "demo";

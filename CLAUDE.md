@@ -1,1 +1,272 @@
 @AGENTS.md
+
+# Lemon Learning
+
+A paid client project. This repo started life as a polished single-tutor coaching
+site and is being rebuilt, session by session, into a **multi-teacher tutoring
+marketplace** for school-age students (13+) across New Zealand, Australia, Sri
+Lanka and the rest of the world.
+
+The pivot was signed off by the client on 27 August 2026 (plan v3). Everything
+under "Locked decisions" below is client-approved. **Never contradict a locked
+decision.** If one looks wrong, say so in your summary and build it as written.
+
+## Stack
+
+- Next.js 16 App Router, React 19, TypeScript strict, alias `@/*` -> `./src/*`.
+- Tailwind v4, CSS-first `@theme` in `src/app/globals.css`. Motion for animation,
+  Geist for type.
+- **Plain self-hosted PostgreSQL 16 + Drizzle ORM.** No Supabase, no managed
+  BaaS. Local dev runs Postgres from `docker-compose.yml` (`docker compose up -d`).
+  The deploy target is a **self-managed OVHcloud VPS** running the same compose
+  file behind Cloudflare, **not Vercel**.
+- **Better Auth** (email/password, Drizzle adapter) for auth.
+- Chat (S6) gets live delivery from **Server-Sent Events backed by Postgres
+  LISTEN/NOTIFY**, not a third-party realtime service.
+- Teacher documents (S3) use a **local-disk storage adapter behind authed
+  routes**, swappable for S3-compatible object storage at deploy time.
+- **Resend** for transactional email.
+
+Every integration degrades gracefully when its key is missing: the app runs, and
+the affected flow reports a clearly labelled simulated or demo mode rather than
+crashing. `payhereConfigured()` in `src/lib/payhere.ts` and `dbConfigured()` in
+`src/lib/db/index.ts` are the pattern to copy.
+
+## Locked decisions
+
+### Roles
+
+Everyone registers as a **student**. Becoming a teacher is a separate
+application (a `/teach` landing page plus an apply flow in the account menu,
+S3), **never a role picker at signup**. One account can hold both roles. An
+`admin` role gates `/admin`.
+
+### Age gate
+
+Signup collects date of birth.
+
+- **Under 13:** refused.
+- **13 to 15:** parent/guardian email required. A consent link is emailed,
+  covering the account, data collection, and lesson recording. Until a parent
+  approves it the account **can browse but cannot book, chat, or join lessons**.
+- **16 to 17:** self-consent, parent contact still captured.
+- **18+:** normal.
+
+### Regions and currencies
+
+`nz` = NZD, `au` = AUD, `lk` = LKR, `global` = USD.
+
+The default region comes from the visitor's IP country, read from a country
+header set by the front proxy. The header name comes from `GEO_COUNTRY_HEADER`
+and defaults to `cf-ipcountry`, since the VPS sits behind Cloudflare; in dev
+there is no header, so the fallback is `global`. The choice is stored in a
+cookie and switchable from a nav control.
+
+`/nz`, `/au`, `/lk` and `/global` are crawlable regional landing pages, and `/`
+renders the visitor's region variant **without redirecting** (built in S2).
+
+Every price on the site renders from the gig's price field for the active
+region. **Never auto-convert FX.**
+
+### Gigs
+
+Title, description, subject, curriculum tags (NCEA, HSC/VCE/QCE, O/L, A/L,
+Cambridge, IB), duration, type `one_on_one` or `group` (group carries a seat
+capacity), and **four explicit teacher-set prices**: `price_lkr`, `price_nzd`,
+`price_aud`, `price_usd`.
+
+No FX auto-conversion. The gig editor shows live FX reference hints (indicative
+only, never used for pricing). Per-currency min/max guardrails are
+admin-configurable.
+
+### Payments
+
+- **20% platform commission.**
+- The Sri Lanka region checks out through **PayHere in LKR** (the existing lib;
+  real merchant credentials come from the client). If those credentials are
+  absent, fall back to Stripe charging LKR.
+- NZ, AU and global check out through **Stripe** (an NZ account) charging NZD,
+  AUD or USD via PaymentIntents.
+- From S4, **booking creation moves server-side behind payment webhooks and
+  notify handlers**. This fixes the current lost-booking bug, where the calendar
+  event is created from the browser success callback.
+- **PayPal** is a second button for non-LK regions in a later session (Orders
+  v2, business account).
+- **Cancellation:** free reschedule or cancel 24 hours or more before start;
+  under 24 hours forfeits (the teacher may waive); a **teacher no-show is a full
+  refund or credit**.
+- Booking references use the **`LL-` prefix**.
+
+### Teacher verification
+
+An application wizard collects an identity document and selfie, qualifications,
+and safety documents by country:
+
+- **New Zealand:** police vet, or a current Teaching Council practising
+  certificate.
+- **Australia:** the home-state Working With Children Check.
+- **Sri Lanka and elsewhere:** a police clearance certificate.
+- **Everyone:** a signed child-safety declaration.
+
+Statuses: `draft` -> `submitted` -> `under_review` -> `needs_info` -> `approved`
+or `rejected`.
+
+The admin verifies manually, with a document viewer, notes, an audit trail, and
+document expiry tracking. Approval simply flips the profile live; no external
+accounts are needed. Mock teacher profiles are seeded for launch and must be
+deletable from the admin panel.
+
+### Lessons and recording
+
+**Whereby Embedded.** Each paid booking creates a room via REST with cloud
+recording `startTrigger: "automatic"` and an `endDate` of lesson end plus 15
+minutes. The call is **embedded in an auth-gated lesson page** (iframe or web
+component). **No external Meet or Zoom links anywhere.**
+
+Whereby webhooks `room.client.joined` and `room.client.left` write attendance
+rows; our user ids travel in the join metadata. Recording events store the
+recording reference on the session row.
+
+Recordings: **30-day retention, then automatic deletion.** A hold flag exempts
+flagged sessions. Admins play recordings with **every view logged**. Alert the
+admin when a finished lesson has no recording. The lesson UI shows a persistent
+"this lesson is recorded" notice; consent is collected at signup, in the
+parental consent, and in the teacher agreement.
+
+### Chat and safety
+
+In-house chat on Postgres, with live delivery from Server-Sent Events backed by
+Postgres LISTEN/NOTIFY (S6).
+
+A conversation opens **only when a booking exists or a student sends a custom
+request**. There are no cold DMs to children.
+
+Filters detect and soft-block phone numbers, emails, and off-platform links, and
+log the matches. Report buttons on messages and lessons feed an admin report
+queue with **HDCA workflow states**: notify the author within 48 hours, a
+48-hour response window, then takedown. Every transition is timestamped.
+
+Admins can search and read all conversations. This is disclosed in the privacy
+policy.
+
+### Custom offers
+
+"Request a custom plan" on a teacher profile (subject, goals, preferred
+schedule, sessions per week, optional budget) opens a chat thread. The teacher
+replies with a structured offer card: number of sessions, duration, total price
+in the student's currency, and an expiry. Accepting goes to checkout and creates
+the bookings.
+
+### Groups
+
+Group gigs carry a seat capacity. The teacher schedules occurrences; each
+student books a seat; **all seats share one session row and one room**.
+Per-participant attendance comes from the webhooks.
+
+### Payouts
+
+Ledger rows per paid booking: gross, 20% commission, teacher net, currency.
+
+Weekly payout batches. Sri Lankan teachers are paid in LKR by local transfer,
+funded by PayHere settlement, with a Wise Business batch as the cross-currency
+route. NZ teachers go through Stripe Connect Express, or manual bank transfer
+initially. The admin exports a weekly batch CSV and marks batches paid.
+
+### Admin panel (`/admin`)
+
+Dashboard, teacher application queue, users (consent status, suspend), gig
+moderation, sessions with roster plus recording player and hold toggle, chat
+oversight, report queue, payments and refunds, payout batches, and an audit log
+covering approvals, recording views, refunds and bans.
+
+## Session plan
+
+The rebuild runs as seven sessions. Stay inside the current session's scope; the
+schema lands early, the UI arrives session by session.
+
+| Session | Builds |
+|---|---|
+| **S1** | Local Postgres (Docker) + full schema, Better Auth, age gate + parental consent, this brief |
+| **S2** | Regions, currency, four regional landing pages |
+| **S3** | Teacher applications, admin verification, profiles, gigs (four prices), mock seeds |
+| **S4** | Per-teacher availability, booking flow, Stripe + PayHere, cancellations |
+| **S5** | Embedded Whereby lessons, auto-recording, attendance, retention |
+| **S6** | Chat (SSE + LISTEN/NOTIFY), filters, reports (HDCA), custom offers |
+| **S7** | Group classes, payouts + ledger, PayPal, QA sweep, `LAUNCH.md` including the OVH deploy |
+
+## Guardrails
+
+**Design.** Follow the design system in `src/app/globals.css`:
+
+- Light theme only on the site. The canvas is warm paper (`--color-canvas`),
+  **never grey**.
+- Pine green and lemon accent tokens. In `globals.css` the lemon is the
+  `accent-*` scale and the paper surfaces are `canvas` / `canvas-2`; there are
+  no `lemon-*` or `paper-*` utilities.
+- **One typeface** (Geist, already wired). Small radii.
+- **No letter-spaced all-caps labels anywhere user-facing.** The client rejects
+  them as robotic. The `.eyebrow` class (lemon diamond, normal-case semibold) is
+  the kicker pattern.
+- Primary buttons are **lemon fill with pine text**, via
+  `src/components/ui/button.tsx`.
+- Reuse `PageHero`, `SectionHeading`, `Reveal`, `Accordion` and the field styles
+  in `src/components/booking/fields.tsx` instead of inventing parallels.
+- Do not restyle or break the existing marketing pages.
+
+**Copy.** No em dashes in user-visible site copy.
+
+**Code.** Keep TypeScript strict and `next build` green. All database access is
+server-side through Drizzle; there is no client-side database surface.
+
+**Secrets.** Secrets live in `.env.local` only, documented as placeholders in
+`.env.example`, never hardcoded.
+
+**Next.js.** This Next version differs from training data (see `AGENTS.md`).
+Read the relevant guide in `node_modules/next/dist/docs/` before proxy, route,
+`cookies()` or `headers()` work. In particular `middleware.ts` is deprecated and
+renamed to **`proxy.ts`**, with a named `proxy` export on the Node.js runtime
+(`01-app/02-guides/upgrading/version-16.md` and
+`01-app/03-api-reference/03-file-conventions/proxy.md`).
+
+## What S1 built, and the four things later sessions must not undo
+
+- **`lesson_sessions`, not `sessions`.** The playbook calls the lesson table
+  `sessions`, but Better Auth already owns a table named `session` for auth
+  sessions, and two tables one letter apart is a trap. The lesson table is
+  `lesson_sessions` and its attendance table is `lesson_session_participants`.
+  S5 and S7 should extend those, not create new ones.
+- **The Better Auth HTTP sign-up endpoint is deliberately closed.**
+  `POST /api/auth/sign-up/email` returns 404 from
+  `src/app/api/auth/[...all]/route.ts`, because it creates an account from a
+  name, an email and a password alone: no date of birth, no consent row, and a
+  status that defaults to active. That is one HTTP call around the entire age
+  gate. Accounts are created only by `signupAction`, which runs the gate and
+  then calls `auth.api.signUpEmail()` in process, which does not pass through
+  the route. Do not reopen it.
+- **Marketplace columns on `user` are `input: false`.** Role flags, account
+  status and consent state are declared to Better Auth as fields no request may
+  set, and are written by the server with Drizzle after the gate has run. Keep
+  any new privilege-bearing column the same way.
+- **`canBook()` in `src/lib/session.ts` is the gate**, and it asks for approved
+  consent positively rather than for restriction to be absent. S4 (checkout),
+  S6 (chat) and S5 (joining a lesson) should call it rather than re-deriving
+  the rule.
+
+Two things S1 deliberately left for the client to confirm, both flagged in the
+handover: the age computation is done in UTC, which around a birthday can read
+a student as a day younger than they are locally (it only ever errs toward more
+protection, never less); and signup tells a visitor when an email address is
+already registered, which is friendlier but does disclose that the account
+exists.
+
+## Local development
+
+```bash
+docker compose up -d        # Postgres 16 on localhost:5432
+npm run db:migrate          # apply migrations
+npm run dev                 # the app
+```
+
+`DATABASE_URL` defaults to `postgres://postgres:postgres@localhost:5432/lemon`
+locally. With no `DATABASE_URL` set the app still boots: `dbConfigured()`
+returns false and the persistence paths become no-ops.

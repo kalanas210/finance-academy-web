@@ -1,0 +1,42 @@
+# Local Postgres for Lemon Learning.
+#
+#   docker compose up -d      start the database
+#   docker compose logs -f db  follow it
+#   docker compose down       stop it (the named volume keeps the data)
+#
+# The same file runs on the OVHcloud VPS at deploy time, so keep it plain: no
+# Compose features that only exist on a developer machine, and no secrets.
+#
+# The credentials below are local-only defaults. On the VPS, POSTGRES_PASSWORD
+# MUST be set in the environment: the `:-postgres` fallback exists so a fresh
+# clone runs with one command, and it is not a password. LAUNCH.md (S7) carries
+# this as a go-live check.
+
+services:
+  db:
+    image: postgres:16
+    container_name: lemon-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-lemon}
+    ports:
+      # Loopback only. A bare "5432:5432" publishes Postgres on every
+      # interface, which on the VPS would mean the open internet, and the
+      # password default below would then be the only thing in the way.
+      # Once the app runs inside this compose file it reaches the database
+      # over the service name and this mapping can be dropped entirely.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - lemon-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # `pg_isready` alone reports ready while the entrypoint is still running
+      # the init scripts, so the interval stays short and the retries generous.
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-lemon}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  lemon-pgdata:
