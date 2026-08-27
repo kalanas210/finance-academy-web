@@ -1,12 +1,11 @@
 "use server";
 
-import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { requireDb } from "@/lib/db";
+import { audit } from "@/lib/audit";
 import {
-  auditLog,
   gigs,
   priceGuardrails,
   teacherApplicationEvents,
@@ -83,42 +82,6 @@ function money(form: FormData, name: string) {
   const raw = field(form, name, 20).replace(/[\s,]/g, "");
   if (!/^\d+(\.\d{1,2})?$/.test(raw)) return NaN;
   return Math.round(Number(raw) * 100) / 100;
-}
-
-/** Writes the audit row. Never throws into the caller's happy path. */
-async function audit({
-  actorId,
-  action,
-  entityType,
-  entityId,
-  detail,
-}: {
-  actorId: string;
-  action: string;
-  entityType: string;
-  entityId: string;
-  detail?: Record<string, unknown>;
-}) {
-  try {
-    const db = requireDb();
-    const requestHeaders = await headers();
-    await db.insert(auditLog).values({
-      actorId,
-      action,
-      entityType,
-      entityId,
-      detail: detail ?? null,
-      ipAddress:
-        requestHeaders.get("cf-connecting-ip") ??
-        requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-        null,
-      userAgent: requestHeaders.get("user-agent")?.slice(0, 500) ?? null,
-    });
-  } catch (error) {
-    /* An audit row that cannot be written must be loud, because the whole
-       point of it is being able to answer questions later. */
-    console.error("[audit] FAILED TO RECORD:", action, entityId, error);
-  }
 }
 
 /**

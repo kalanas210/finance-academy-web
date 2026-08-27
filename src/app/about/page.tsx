@@ -61,7 +61,7 @@ export default function AboutPage() {
                   Based in {site.location}. Teaching online across New Zealand, Australia and Sri
                   Lanka.
                 </p>
-                <ButtonLink href="/book" size="sm" className="mt-5 w-full">
+                <ButtonLink href="/teachers" size="sm" className="mt-5 w-full">
                   Book a discovery session <Arrow />
                 </ButtonLink>
               </div>

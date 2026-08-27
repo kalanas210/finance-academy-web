@@ -125,7 +125,7 @@ export function SiteHeader() {
                 <span className="sr-only xl:not-sr-only">{accountNav.label}</span>
               </Link>
 
-              <ButtonLink href="/book" size="sm" className="hidden sm:inline-flex">
+              <ButtonLink href="/teachers" size="sm" className="hidden sm:inline-flex">
                 Book a Session <Arrow />
               </ButtonLink>
 
@@ -227,7 +227,7 @@ export function SiteHeader() {
               </nav>
 
               <div className="mt-8 flex flex-col gap-3">
-                <ButtonLink href="/book" size="lg" className="w-full justify-between">
+                <ButtonLink href="/teachers" size="lg" className="w-full justify-between">
                   Book a Session <Arrow />
                 </ButtonLink>
                 <ButtonLink

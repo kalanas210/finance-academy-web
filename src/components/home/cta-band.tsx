@@ -22,7 +22,7 @@ export function CtaBand() {
           </p>
 
           <div className="mt-10 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
-            <ButtonLink href="/book" variant="primary" size="lg">
+            <ButtonLink href="/teachers" variant="primary" size="lg">
               Book a discovery session <Arrow />
             </ButtonLink>
             <ButtonLink href="/courses" variant="light" size="lg">

@@ -22,6 +22,13 @@
       "when": 1787831595076,
       "tag": "0002_thin_stingray",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1787835829030,
+      "tag": "0003_soft_scarecrow",
+      "breakpoints": true
     }
   ]
 }

@@ -80,5 +80,27 @@ export function requireDb() {
   return db;
 }
 
+/**
+ * The three database handle types.
+ *
+ * Anything that writes bookings, holds or ledger rows has to be callable both
+ * on its own and from inside a `db.transaction` callback, because fulfilment
+ * does five writes that must commit or fail together while cancellation does a
+ * different five. Drizzle's transaction handle is a different type from the
+ * client, so without `DbOrTx` every such helper would need two copies. These
+ * are derived rather than written out: the postgres-js driver's generics are
+ * long, and a hand-written version would drift the first time the schema or
+ * the driver changes.
+ */
+
+/** The Drizzle client. */
+export type Db = ReturnType<typeof requireDb>;
+
+/** The transaction handle handed to a db.transaction callback. */
+export type DbTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** Either. Every helper that may run inside a transaction takes this. */
+export type DbOrTx = Db | DbTx;
+
 export { schema };
 export * from "./schema";

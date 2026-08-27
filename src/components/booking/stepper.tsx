@@ -4,19 +4,44 @@ import { motion } from "motion/react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export const STEPS = ["Package", "Date", "Time", "Your details", "Payment", "Confirmed"] as const;
+/**
+ * The step rail above a multi-step flow.
+ *
+ * The labels used to be baked into this file, which was fine while there was
+ * exactly one wizard on the site. The marketplace checkout has a different
+ * shape, so the labels became a prop.
+ *
+ * `steps` is required rather than defaulted. It was briefly defaulted to the
+ * retired single-tutor wizard's six labels so that wizard kept compiling while
+ * both changes were in flight, but the wizard is gone and a default nobody
+ * passes is just a way to render "Package, Date, Time..." above a flow that has
+ * none of those steps, with nothing failing to say so.
+ */
 
-export function Stepper({ current }: { current: number }) {
-  const pct = (current / (STEPS.length - 1)) * 100;
+/** The marketplace checkout's labels. */
+export const CHECKOUT_STEPS = ["Time", "Your details", "Payment", "Confirmed"] as const;
+
+export function Stepper({
+  current,
+  steps,
+}: {
+  /** 0-based index. */
+  current: number;
+  /** "Step N of M" reads its length. */
+  steps: readonly string[];
+}) {
+  /* A one-step rail has no distance to fill, and dividing by zero here would
+     paint the bar as NaN% and silently drop it. */
+  const pct = steps.length > 1 ? (current / (steps.length - 1)) * 100 : 100;
 
   return (
     <div>
       {/* Mobile: progress bar + label */}
       <div className="lg:hidden">
         <div className="flex items-baseline justify-between">
-          <p className="text-lg text-ink-900">{STEPS[current]}</p>
+          <p className="text-lg text-ink-900">{steps[current]}</p>
           <p className="text-[0.85rem] font-semibold text-ink-400">
-            Step {current + 1} of {STEPS.length}
+            Step {current + 1} of {steps.length}
           </p>
         </div>
         <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
@@ -36,7 +61,7 @@ export function Stepper({ current }: { current: number }) {
           animate={{ width: `${pct}%` }}
           transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
         />
-        {STEPS.map((label, i) => {
+        {steps.map((label, i) => {
           const done = i < current;
           const active = i === current;
           return (

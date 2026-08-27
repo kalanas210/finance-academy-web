@@ -96,7 +96,10 @@ export function SiteFooter() {
                 {l.label}
               </FooterLink>
             ))}
-            <FooterLink href="/book">Book a Session</FooterLink>
+            {/* The extra "Book a Session" link that sat here pointed at /book.
+                Booking now starts on the teacher list, and `quickLinks`
+                already carries "Our teachers", so keeping it would put the
+                same destination in this column twice. */}
           </FooterCol>
 
           <FooterCol title="Programmes">

@@ -358,6 +358,90 @@ Three things S2 leaves for the client:
   Accounting, Economics and Business Studies at Levels 2 and 3, following the
   NCEA Change Programme. Worth a glance from someone who teaches it.
 
+## What S4 built, and what it constrains
+
+- **`fulfilPayment` in `src/lib/booking/fulfil.ts` is the only code in the repo
+  that creates a booking, a lesson session, a ledger entry or a payment.** Four
+  entry points call it and nothing else writes those four tables: the Stripe
+  webhook, the PayHere notify handler, the simulated confirm endpoint and the
+  free-booking path through the same endpoint. The legacy `POST /api/booking`,
+  which took price, session time and payment status on the browser's word with
+  no authentication at all, is deleted. Do not add a fifth writer, and never
+  create a booking from a browser success callback again: that is the bug this
+  session existed to close.
+- **`booking_holds` is the only definition of "this teacher is not free then".**
+  A unique index on `(teacher_profile_id, starts_at)` makes a double booking
+  impossible in the database rather than merely unlikely in the code, and only
+  `src/lib/booking/holds.ts` may read or write the table. The availability
+  engine gets occupancy from `busyIntervals` and never joins `bookings`.
+  **This is also the thing S7 has to change for group seats:** one teacher can
+  hold at most one row per instant, which is right while only `one_on_one` gigs
+  are bookable and wrong the moment several students share a session. Expect a
+  partial unique index predicated on exclusivity, or occupancy moved onto
+  `lesson_sessions` with seats held separately. It is a migration either way.
+- **S7's weekly payout batch MUST exclude ledger rows whose payment provider is
+  `simulated` or `manual`.** With no provider keys configured, checkout runs a
+  clearly labelled simulated flow through the *same* server-side write path, so
+  it writes a real `ledger_entries` row with a real gross, commission and net
+  for money that never moved. Those rows carry `note = 'SIMULATED'` (and
+  `'FREE'` for a zero-price manual booking), but `payments.provider` is the
+  column a payout query should actually filter on. The dev database already
+  contains one. Paying a teacher out of it is a real cash loss.
+- **The refund queue is one query:
+  `select * from payments where status = 'paid' and booking_id is null`.** A
+  payment that arrived for a slot somebody else had already taken over is
+  recorded rather than discarded, the handler answers 200 so the provider stops
+  retrying a condition retrying cannot fix, and an `audit_log` row
+  `payment.rejected` names the reference and the reason. Nothing automatically
+  refunds these. Somebody has to run that query after go-live.
+- **Money is derived server-side from the gig row, never from the request.**
+  `toMinor` is `Math.round` and throws outside `[0, 2147483647]`; commission is
+  20% of gross and **net is gross minus commission, never a second rounding**,
+  so the three always reconcile. Cancellation writes a compensating
+  `ledger_entries` row of type `refund` with all three numbers negated; it never
+  mutates the original row. `payments.refunded_minor` records money actually
+  returned and is set by the `charge.refunded` webhook, not by the cancel
+  action, so a PayHere refund shows as a visible shortfall until an admin
+  records it rather than silently looking settled.
+- **`evaluateBookingChange` in `src/lib/booking/policy.ts` is the only
+  definition of the 24-hour rule**, and `generateTeacherSlots` in
+  `src/lib/booking/slots.ts` is the only definition of a bookable start. Both
+  are pure, both are covered by `npm run check:slots` (142 assertions), and the
+  checkout re-validation deliberately runs the same generator the student saw
+  rather than a cheaper hand-rolled check. Do not re-derive either rule
+  anywhere; the pages render their answers.
+- **S4 creates no meeting room and the receipt carries no join line.** The
+  `.ics` attachment has no `LOCATION` and `lesson_sessions.room_url` is left
+  null, because Whereby is S5. When S5 adds the join link, both the email copy
+  and the `.ics` need it, and `bookings.ics_sequence` must be bumped on any
+  already-sent booking or every calendar will ignore the update.
+- **Typecheck with `npm run typecheck`, not bare `tsc --noEmit`.** Route and
+  page type helpers are generated into `.next`, so `next typegen` has to run
+  first. A stale production `.next/types` sitting beside the dev server's live
+  `.next/dev/types` is worse than no types at all: both declare a global
+  `AppRoutes`, `skipLibCheck` hides the clash, and the compiler can pick the
+  stale one and reject routes that exist. If route types look impossible, clear
+  `.next/types` and run typegen again.
+
+Three things S4 leaves for the client:
+
+- **Simulated checkout stays reachable in production whenever no provider keys
+  are set.** That is the locked keyless-degradation rule, and it is honest on
+  screen ("no money moves"), but it writes real bookings and real ledger rows.
+  Gating it behind an explicit `ALLOW_SIMULATED_PAYMENTS` flag is a one-line
+  change in `src/app/api/checkout/[reference]/simulate/route.ts` if the client
+  would rather it could not run on the live site at all.
+- **The PayHere payload sends an empty phone, and a placeholder address.** S4
+  collects no phone number anywhere and `user` has no column for one, so the
+  alternative was inventing contact details for a child. PayHere lists phone
+  among its parameters and may reject a blank one, which will only surface once
+  real merchant credentials are in place. Decide whether checkout should ask.
+- **The marketing copy still speaks for one tutor.** Every "Book a Session",
+  "Meet your tutor" and "Free 30-min discovery call" now leads to a list of
+  many teachers, none of whom offers a discovery call, and `site.tutor` is
+  still rendered by `/about` and `/contact`. No booking code reads it any more.
+  This is a copy pass, not a code fix, and it needs the client.
+
 ## Local development
 
 ```bash

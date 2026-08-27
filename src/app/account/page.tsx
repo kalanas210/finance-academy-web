@@ -1,9 +1,18 @@
 import type { Metadata } from "next";
 import { desc, eq } from "drizzle-orm";
-import { CircleAlert, CircleCheck, Clock3, GraduationCap, Mail, ShieldCheck } from "lucide-react";
+import {
+  CalendarDays,
+  CircleAlert,
+  CircleCheck,
+  Clock3,
+  GraduationCap,
+  Mail,
+  ShieldCheck,
+} from "lucide-react";
 import { PageHero } from "@/components/layout/page-hero";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Notice, Panel, Row, Rows } from "@/components/ui/panel";
+import { bookingCountsForStudent } from "@/lib/booking-queries";
 import { getDb } from "@/lib/db";
 import { consents } from "@/lib/db/schema";
 import { ageInYears, parseDateOfBirth } from "@/lib/age";
@@ -29,6 +38,8 @@ export default async function AccountPage() {
           .limit(1)
       )[0]
     : undefined;
+
+  const bookings = await bookingCountsForStudent(user.id);
 
   const dob = user.dateOfBirth ? parseDateOfBirth(user.dateOfBirth) : null;
   const age = dob ? ageInYears(dob) : null;
@@ -159,6 +170,35 @@ export default async function AccountPage() {
                   <Role icon={ShieldCheck} label="Admin" active copy="Access to the admin panel." />
                 ) : null}
               </Panel>
+
+              {/* The way into the bookings pages. It has to live here: the site
+                  header is a client component and the session cookie is
+                  httpOnly, so the header cannot tell whether anybody is signed
+                  in, and a permanent "Your bookings" link would send signed-out
+                  visitors to a login screen for no stated reason. */}
+              <div className="rounded-2xl border border-line bg-white p-6 shadow-[var(--shadow-card)]">
+                <p className="flex items-center gap-2 text-[0.9rem] font-semibold text-ink-900">
+                  <CalendarDays className="size-4 text-brand-600" />
+                  Your bookings
+                </p>
+                <p className="mt-2 text-[0.85rem] leading-relaxed text-ink-500">
+                  {bookings.upcoming > 0
+                    ? `${bookings.upcoming} ${bookings.upcoming === 1 ? "lesson" : "lessons"} coming up. Change a time or cancel from here.`
+                    : bookings.past > 0
+                      ? "Nothing coming up. Your earlier lessons are still here."
+                      : "Nothing booked yet. Find a teacher and pick a time that suits you."}
+                </p>
+                <ButtonLink
+                  /* An empty bookings page is a dead end, so somebody with
+                     nothing booked is sent where they can do something. */
+                  href={bookings.upcoming + bookings.past > 0 ? "/account/bookings" : "/teachers"}
+                  variant="outline"
+                  size="sm"
+                  className="mt-4 w-full"
+                >
+                  {bookings.upcoming + bookings.past > 0 ? "See your bookings" : "Find a teacher"}
+                </ButtonLink>
+              </div>
 
               {/* The way into the teaching application. It lives here rather
                   than in the main nav, which speaks to students and the

@@ -106,7 +106,7 @@ export function Hero() {
           </div>
 
           <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-            <ButtonLink href="/book" size="lg" className="sm:min-w-[248px] sm:justify-between">
+            <ButtonLink href="/teachers" size="lg" className="sm:min-w-[248px] sm:justify-between">
               Book Your First Session <Arrow />
             </ButtonLink>
             <ButtonLink

@@ -42,7 +42,7 @@ export function LearningMethod() {
 
             <Reveal delay={0.16}>
               <div className="mt-9">
-                <ButtonLink href="/book" variant="primary" size="lg">
+                <ButtonLink href="/teachers" variant="primary" size="lg">
                   Start with a free session <Arrow />
                 </ButtonLink>
               </div>

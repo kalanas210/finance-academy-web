@@ -7,13 +7,17 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "seed:mock": "tsx scripts/seed-mock.ts"
+    "seed:mock": "tsx scripts/seed-mock.ts",
+    "check:slots": "tsx --conditions=react-server scripts/check-slots.ts"
   },
   "dependencies": {
+    "@stripe/react-stripe-js": "^6.8.2",
+    "@stripe/stripe-js": "^9.14.0",
     "better-auth": "^1.7.2",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
@@ -29,6 +33,7 @@
     "react-dom": "19.2.8",
     "resend": "^6.24.0",
     "server-only": "^0.0.1",
+    "stripe": "^22.6.0",
     "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {

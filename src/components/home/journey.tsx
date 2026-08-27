@@ -20,7 +20,7 @@ export function Journey() {
                 and why it matters for your exam.
               </p>
               <div className="mt-8">
-                <ButtonLink href="/book" size="lg">
+                <ButtonLink href="/teachers" size="lg">
                   Start at step one <Arrow />
                 </ButtonLink>
               </div>

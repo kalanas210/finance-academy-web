@@ -118,6 +118,15 @@ export const bookingStatusEnum = pgEnum("booking_status", [
   "refunded",
 ]);
 
+/* A slot reservation's life. `pending` until it expires or is paid for,
+   `consumed` once a booking exists behind it, `released` once cancelled. A row
+   in any of the first two live states means the teacher is not free then. */
+export const bookingHoldStatusEnum = pgEnum("booking_hold_status", [
+  "pending",
+  "consumed",
+  "released",
+]);
+
 export const lessonSessionStatusEnum = pgEnum("lesson_session_status", [
   "scheduled",
   "live",
@@ -368,6 +377,19 @@ export const teacherProfiles = pgTable(
     /** ISO 3166-1 alpha-2. Decides which safety document is required. */
     country: text("country"),
     timezone: text("timezone").notNull().default("Pacific/Auckland"),
+
+    /* How this teacher wants their calendar offered. These are columns rather
+       than constants because a teacher who needs two days' notice, or who will
+       only take bookings three weeks out, otherwise has no way to say so and
+       the availability editor would be lying to them. The defaults are exactly
+       the legacy single-tutor constants, so a teacher who never opens the
+       settings gets the behaviour the site has always had. */
+    /** Notice this teacher needs before a lesson may start. */
+    minNoticeHours: integer("min_notice_hours").notNull().default(12),
+    /** How far ahead students may book with this teacher. */
+    bookingHorizonDays: integer("booking_horizon_days").notNull().default(60),
+    /** Gap between one candidate start and the next. */
+    slotStepMinutes: integer("slot_step_minutes").notNull().default(30),
 
     status: teacherStatusEnum("status").notNull().default("draft"),
     /** Approval flips this. Public pages show approved AND live only. */
@@ -715,6 +737,11 @@ export const bookings = pgTable(
     reminder24SentAt: ts("reminder_24_sent_at"),
     reminder1SentAt: ts("reminder_1_sent_at"),
 
+    /* Bumped on every reschedule. A calendar client treats a re-sent .ics with
+       the same UID and a higher SEQUENCE as an update to the event it already
+       holds; leave it at 0 and the student's calendar collects duplicates. */
+    icsSequence: integer("ics_sequence").notNull().default(0),
+
     ...stamps,
   },
   (t) => [
@@ -722,6 +749,82 @@ export const bookings = pgTable(
     index("bookings_session_idx").on(t.lessonSessionId),
     index("bookings_starts_at_idx").on(t.startsAt),
     index("bookings_status_idx").on(t.status),
+  ],
+);
+
+/**
+ * Slot reservations, and the only source of truth for "is this teacher free".
+ *
+ * A student picks a time before any money moves, so something has to speak for
+ * that instant during the minutes they spend on a card form. Nothing did
+ * before: two students could pay for the same slot and both be told yes. A row
+ * here is that claim, and the unique index on (teacher_profile_id, starts_at)
+ * makes the race impossible in the database rather than merely unlikely in the
+ * application. Taking a slot is one INSERT ... ON CONFLICT DO UPDATE whose
+ * action predicate only lets a caller take over a hold that is neither consumed
+ * nor still live, so two students racing cannot both win.
+ *
+ * The availability engine reads its busy list from this table alone and never
+ * joins `bookings`: a pending checkout blocks the slot before a booking exists,
+ * and a cancelled booking frees it by moving its hold to `released`.
+ *
+ * The price fields are frozen here at intent time and read back by the webhook.
+ * A webhook carries no session and no `ll_region` cookie, so it cannot detect a
+ * region or re-derive a price; what it can do is compare what the provider says
+ * it captured against what we recorded before we asked for it.
+ */
+export const bookingHolds = pgTable(
+  "booking_holds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** LL- prefixed. Minted once, sent to the provider as the order id, and
+        reused verbatim as bookings.reference. There is only ever one. */
+    reference: text("reference").notNull().unique(),
+
+    gigId: uuid("gig_id")
+      .notNull()
+      .references(() => gigs.id, { onDelete: "cascade" }),
+    teacherProfileId: uuid("teacher_profile_id")
+      .notNull()
+      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
+
+    status: bookingHoldStatusEnum("status").notNull().default("pending"),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+    durationMinutes: integer("duration_minutes").notNull(),
+    /** The student's zone at the moment they picked the slot. */
+    timezone: text("timezone").notNull(),
+
+    /* Frozen at intent time. See the note above on why the webhook cannot
+       work any of this out for itself. */
+    region: regionEnum("region").notNull(),
+    currency: currencyEnum("currency").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    commissionMinor: integer("commission_minor").notNull(),
+
+    /* Also frozen: configuration can change between taking the hold and the
+       provider reporting back, and a payment nobody can attribute to a
+       provider is a payment nobody can reconcile. */
+    provider: paymentProviderEnum("provider").notNull(),
+    /** Stripe PaymentIntent id, or the PayHere order id. Null until created. */
+    providerRef: text("provider_ref"),
+
+    expiresAt: ts("expires_at").notNull(),
+    consumedAt: ts("consumed_at"),
+    note: text("note"),
+
+    ...stamps,
+  },
+  (t) => [
+    /* The double-booking guard. One teacher, one instant, one holder. */
+    uniqueIndex("booking_holds_slot_uidx").on(t.teacherProfileId, t.startsAt),
+    index("booking_holds_student_idx").on(t.studentId),
+    index("booking_holds_expires_idx").on(t.expiresAt),
+    index("booking_holds_provider_ref_idx").on(t.providerRef),
   ],
 );
 
@@ -1022,6 +1125,10 @@ export type Gig = typeof gigs.$inferSelect;
 export type NewGig = typeof gigs.$inferInsert;
 export type Booking = typeof bookings.$inferSelect;
 export type NewBooking = typeof bookings.$inferInsert;
+export type BookingHold = typeof bookingHolds.$inferSelect;
+export type NewBookingHold = typeof bookingHolds.$inferInsert;
+export type AvailabilityRule = typeof availabilityRules.$inferSelect;
+export type AvailabilityException = typeof availabilityExceptions.$inferSelect;
 export type LessonSession = typeof lessonSessions.$inferSelect;
 export type Payment = typeof payments.$inferSelect;
 export type NewPayment = typeof payments.$inferInsert;

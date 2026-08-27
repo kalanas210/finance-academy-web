@@ -87,7 +87,7 @@ export function WhyLearn() {
                 <ButtonLink href="/about" variant="outline" size="lg">
                   Meet your tutor <Arrow />
                 </ButtonLink>
-                <ButtonLink href="/book" variant="primary" size="lg">
+                <ButtonLink href="/teachers" variant="primary" size="lg">
                   Book a discovery session <Arrow />
                 </ButtonLink>
               </div>

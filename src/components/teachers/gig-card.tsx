@@ -2,6 +2,7 @@
 
 import { Clock3, User, Users } from "lucide-react";
 import { Pill } from "@/components/ui/panel";
+import { Arrow, ButtonLink } from "@/components/ui/button";
 import { useRegion } from "@/components/regions/region-provider";
 import { formatMoney, gigPrices } from "@/lib/money";
 import type { Gig } from "@/lib/db/schema";
@@ -18,6 +19,10 @@ import type { Gig } from "@/lib/db/schema";
 type Props = {
   gig: Pick<
     Gig,
+    /* The checkout href is /checkout/<id>, and a gig that is not live keeps a
+       pill rather than a button, so both fields have to reach the card. */
+    | "id"
+    | "status"
     | "title"
     | "description"
     | "subject"
@@ -36,6 +41,8 @@ export function GigCard({ gig }: Props) {
   const { region } = useRegion();
 
   const group = gig.type === "group";
+  /* S4 books one-to-one only, and only a gig the teacher has published. */
+  const bookable = gig.type === "one_on_one" && gig.status === "live";
   /* seatCapacity is null on one-to-one and should be set on a group gig, but
      a row missing it must still render a sensible line rather than "up to
      null students". */
@@ -83,10 +90,26 @@ export function GigCard({ gig }: Props) {
           <p className="mt-1.5 text-[0.8rem] text-ink-400">per lesson</p>
         </div>
 
-        {/* Deliberately not a link. S4 brings the marketplace booking flow and
-            replaces this pill with the real call to action. /book is the
-            retired single-tutor wizard and must never be the target here. */}
-        <Pill tone="neutral">Booking opens soon</Pill>
+        {/*
+          The call to action is rendered for every reader, signed in or not.
+          This component cannot know the session (it is a client component and
+          the session cookie is httpOnly), so /checkout/[gigId] does the
+          asking: it calls requireUser, which sends a signed-out visitor to
+          /login?next=... and brings them straight back here. A card that
+          silently dropped its button for a signed-out reader would look
+          broken rather than gated.
+
+          Group gigs keep a pill. One student booking one seat of a group
+          class is a later session, and a button that led to a refusal would
+          be worse than a plain "not yet".
+        */}
+        {bookable ? (
+          <ButtonLink href={`/checkout/${gig.id}`} size="sm">
+            Book a time <Arrow />
+          </ButtonLink>
+        ) : (
+          <Pill tone="neutral">{group ? "Group booking opens soon" : "Booking opens soon"}</Pill>
+        )}
       </div>
     </div>
   );

@@ -1,11 +1,20 @@
 import "server-only";
-import { Resend } from "resend";
+import { Resend, type Attachment } from "resend";
+import type { BookingNotification, CheckoutProvider } from "@/lib/booking/api-types";
+import { buildIcs } from "@/lib/calendar-links";
+import { formatMinor, splitCommission } from "@/lib/money";
+import {
+  formatUtcOffset,
+  isValidTimezone,
+  timezoneLabel,
+  zonedTimeLabel,
+} from "@/lib/booking/timezones";
 import { site } from "@/lib/site";
 
 /**
  * Transactional email.
  *
- * Resend is optional, exactly like PayHere and Google Calendar. With no
+ * Resend is optional, exactly like Stripe and PayHere. With no
  * RESEND_API_KEY the message is printed to the server console instead of being
  * sent, which is how the parental consent link gets read in local development.
  * Nothing in the app should ever fail because an email did not go out.
@@ -45,12 +54,20 @@ export async function sendEmail({
   html,
   text,
   replyTo,
+  attachments,
 }: {
   to: string;
   subject: string;
   html: string;
   text: string;
   replyTo?: string;
+  /**
+   * Resend caps a message at 40MB of attachments, which a one kilobyte
+   * calendar invitation is never going to trouble. Note that these do NOT
+   * survive the keyless path: with no API key only the plain-text body is
+   * printed, so the console is no way to check an attachment.
+   */
+  attachments?: Attachment[];
 }): Promise<SendResult> {
   const resend = client();
 
@@ -74,6 +91,7 @@ export async function sendEmail({
       html,
       text,
       ...(replyTo ? { replyTo } : {}),
+      ...(attachments?.length ? { attachments } : {}),
     });
 
     if (result.error) {
@@ -117,8 +135,26 @@ function escapeHtml(value: string) {
     .replace(/"/g, "&quot;");
 }
 
-/** The shared shell: lemon rule, wordmark, content card, quiet footer. */
-function layout({ heading, body }: { heading: string; body: string }) {
+/**
+ * The shared shell: lemon rule, wordmark, content card, quiet footer.
+ *
+ * `reason` is the closing line that tells the reader why this email reached
+ * them. It defaults to the account sentence the first four templates were
+ * written around, so none of them changed; a booking email overrides it,
+ * because "an account was created" is simply not why a receipt arrived.
+ */
+function layout({
+  heading,
+  body,
+  reason,
+}: {
+  heading: string;
+  body: string;
+  reason?: string;
+}) {
+  const footerReason =
+    reason ?? `You are receiving this because an account was created at ${escapeHtml(siteUrl())}.`;
+
   return `<!doctype html>
 <html lang="en">
   <body style="margin:0;padding:0;background:${CANVAS};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:${INK};">
@@ -140,7 +176,7 @@ function layout({ heading, body }: { heading: string; body: string }) {
           </table>
           <p style="max-width:560px;margin:20px auto 0 auto;font-size:12px;line-height:1.6;color:${INK_SOFT};text-align:center;">
             ${site.name}, ${site.location}<br />
-            You are receiving this because an account was created at ${escapeHtml(siteUrl())}.
+            ${footerReason}
           </p>
         </td>
       </tr>
@@ -357,4 +393,573 @@ export async function sendNotificationEmail({
     .join("\n");
 
   return sendEmail({ to, subject, html, text });
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Booking notices
+
+   One entry point, `sendBookingNotifications`, covering the three moments a
+   lesson changes hands: it is booked, it is moved, it is cancelled. Both
+   people get their own message, each written in their own time zone, each
+   carrying its own calendar attachment.
+
+   Nothing in here is allowed to throw. Every caller schedules it inside
+   `after()`, behind a 200 that has already been earned by a committed
+   database transaction, so an exception escaping this file would surface as
+   an unhandled rejection in a request that actually succeeded.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export type BookingEmailKind = "created" | "cancelled" | "rescheduled";
+
+/** "Amara Silva" to "Amara", and never to an empty string. */
+function firstName(name: string) {
+  return name.trim().split(/\s+/)[0] || "there";
+}
+
+/** An unknown zone renders in UTC rather than throwing inside Intl. */
+function safeZone(zone: string) {
+  return isValidTimezone(zone) ? zone : "UTC";
+}
+
+/** "Tuesday 3 September 2026", in the zone asked for. */
+function dayLabel(instant: Date, zone: string) {
+  return new Intl.DateTimeFormat("en-NZ", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: safeZone(zone),
+  }).format(instant);
+}
+
+/** "Tuesday 3 September 2026, 5:30 PM to 6:30 PM". */
+function whenLabel(startsAt: Date, endsAt: Date, zone: string) {
+  const safe = safeZone(zone);
+  return `${dayLabel(startsAt, safe)}, ${zonedTimeLabel(startsAt, safe)} to ${zonedTimeLabel(endsAt, safe)}`;
+}
+
+/**
+ * "Auckland, New Zealand (UTC+12:00)".
+ *
+ * The offset is read at the lesson instant rather than at send time. A booking
+ * made in March for a lesson in May would otherwise print the offset that
+ * applied on the day the email went out, which is an hour wrong on either side
+ * of a daylight saving change, and that is exactly the sort of quiet
+ * disagreement that leaves somebody sitting in an empty room.
+ */
+function zoneCaption(zone: string, at: Date) {
+  const safe = safeZone(zone);
+  const offset = formatUtcOffset(safe, at);
+  return offset ? `${timezoneLabel(safe)} (${offset})` : timezoneLabel(safe);
+}
+
+/** What the student paid, said plainly, including when nothing moved. */
+function amountLabel(
+  provider: CheckoutProvider,
+  amountMinor: number,
+  currency: BookingNotification["currency"],
+) {
+  if (amountMinor <= 0) return "Nothing to pay";
+  const money = formatMinor(amountMinor, currency);
+  /* A simulated or hand recorded payment must never read like a charge. An
+     installation with no provider keys produces real bookings with no money
+     behind them, and a receipt is the worst possible place to leave that
+     ambiguous. */
+  if (provider === "simulated") return `${money} (simulated, no card was charged)`;
+  if (provider === "manual") return `${money} (recorded by hand, not charged online)`;
+  return money;
+}
+
+type DetailRow = { label: string; value: string };
+
+/** The small two column facts table. Values arrive raw and are escaped here. */
+function detailTable(rows: DetailRow[]) {
+  const cells = rows
+    .map(
+      (row) => `<tr>
+        <td style="padding:9px 14px 9px 0;font-size:13px;line-height:1.5;color:${INK_SOFT};vertical-align:top;border-bottom:1px solid ${LINE};">${escapeHtml(row.label)}</td>
+        <td style="padding:9px 0;font-size:14px;line-height:1.5;font-weight:600;color:${INK_STRONG};vertical-align:top;border-bottom:1px solid ${LINE};">${escapeHtml(row.value)}</td>
+      </tr>`,
+    )
+    .join("\n");
+
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin:4px 0 20px 0;border-collapse:collapse;">${cells}</table>`;
+}
+
+/** The same rows again for the plain text part, which is never escaped. */
+function detailLines(rows: DetailRow[]) {
+  return rows.map((row) => `  ${row.label}: ${row.value}`);
+}
+
+/**
+ * The calendar attachment.
+ *
+ * Built once per recipient so the ATTENDEE line names the person actually
+ * reading it, while the UID stays the booking reference in both. That shared
+ * UID, with the sequence carried on the booking row, is what lets a
+ * rescheduled lesson move in place rather than arrive as a second event.
+ *
+ * ORGANIZER carries the teacher's name over the platform's mailbox. A
+ * teacher's own address in a file the student saves would hand out an
+ * off platform contact route that the chat filters exist to close.
+ */
+function icsAttachment(input: {
+  booking: BookingNotification;
+  kind: BookingEmailKind;
+  attendeeName: string;
+  attendeeEmail: string;
+}): Attachment {
+  const { booking, kind } = input;
+  const method = kind === "cancelled" ? "CANCEL" : "REQUEST";
+
+  const ics = buildIcs({
+    reference: booking.reference,
+    title: booking.gigTitle,
+    description: booking.subject
+      ? `${booking.subject} with ${booking.teacherName}, booked through ${site.name}.`
+      : `A lesson with ${booking.teacherName}, booked through ${site.name}.`,
+    startISO: booking.startsAt,
+    endISO: booking.endsAt,
+    attendeeEmail: input.attendeeEmail,
+    attendeeName: input.attendeeName,
+    organiserName: booking.teacherName,
+    sequence: booking.icsSequence,
+    method,
+  });
+
+  return {
+    filename: `lemon-learning-${booking.reference}.ics`,
+    content: Buffer.from(ics, "utf-8"),
+    /* Set explicitly rather than left to be derived from the file extension,
+       because the method= parameter is what tells a mail client whether this
+       is an invitation or the withdrawal of one. Deliberately no contentId:
+       that would make it an inline cid: part instead of a saveable file. */
+    contentType: `text/calendar; method=${method}; charset=utf-8`,
+  };
+}
+
+type Composed = { subject: string; html: string; text: string };
+
+/** Why this email arrived. The shell's default sentence is about signup. */
+const BOOKING_REASON = "You are receiving this because of a lesson booked on your account.";
+
+/* ── The student's copy ──────────────────────────────────────────────────── */
+
+function composeForStudent(input: {
+  kind: BookingEmailKind;
+  booking: BookingNotification;
+  previousStartsAt?: string;
+  refundMessage?: string;
+}): Composed {
+  const { kind, booking } = input;
+  const start = new Date(booking.startsAt);
+  const end = new Date(booking.endsAt);
+  const zone = booking.studentTimezone;
+  const when = whenLabel(start, end, zone);
+  const first = firstName(booking.studentName);
+
+  const rows: DetailRow[] = [
+    { label: "Lesson", value: booking.gigTitle },
+    { label: "Teacher", value: booking.teacherName },
+    { label: kind === "cancelled" ? "Was" : "When", value: when },
+    { label: "Time zone", value: zoneCaption(zone, start) },
+    { label: "Length", value: `${booking.durationMinutes} minutes` },
+    ...(kind === "cancelled"
+      ? []
+      : [
+          {
+            label: "Paid",
+            value: amountLabel(booking.provider, booking.amountMinor, booking.currency),
+          },
+        ]),
+    { label: "Reference", value: booking.reference },
+  ];
+
+  if (kind === "cancelled") {
+    const refund = input.refundMessage ?? "";
+    const heading = "This lesson is cancelled";
+
+    const html = layout({
+      heading,
+      reason: BOOKING_REASON,
+      body: [
+        paragraph(
+          `${escapeHtml(first)}, your lesson with ${escapeHtml(booking.teacherName)} is cancelled and the time has been given back.`,
+        ),
+        detailTable(rows),
+        refund ? paragraph(escapeHtml(refund)) : "",
+        button(`${siteUrl()}/teachers`, "Find another time"),
+        quiet(
+          "The calendar update attached takes the lesson out of your own calendar when you open it.",
+        ),
+        divider(),
+        quiet("If you did not expect this, reply to this email and we will look into it with you."),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    });
+
+    const text = [
+      heading,
+      "",
+      `${first}, your lesson with ${booking.teacherName} is cancelled and the time has been given back.`,
+      "",
+      ...detailLines(rows),
+      ...(refund ? ["", refund] : []),
+      "",
+      `Find another time: ${siteUrl()}/teachers`,
+      "",
+      "If you did not expect this, reply to this email and we will look into it with you.",
+    ].join("\n");
+
+    return { subject: `Your lesson on ${dayLabel(start, zone)} is cancelled`, html, text };
+  }
+
+  if (kind === "rescheduled") {
+    const heading = "Your lesson has moved";
+    const previous = previousWhen(input.previousStartsAt, booking.durationMinutes, zone);
+
+    const html = layout({
+      heading,
+      reason: BOOKING_REASON,
+      body: [
+        paragraph(
+          previous
+            ? `${escapeHtml(first)}, your lesson with ${escapeHtml(booking.teacherName)} has moved from ${escapeHtml(previous)}.`
+            : `${escapeHtml(first)}, your lesson with ${escapeHtml(booking.teacherName)} has moved to a new time.`,
+        ),
+        detailTable(rows),
+        button(booking.manageUrl, "See your booking"),
+        quiet(
+          "The invitation attached is an update to the one you already have, so your calendar moves this lesson rather than adding a second one.",
+        ),
+        divider(),
+        quiet("Nothing about the payment changes when a lesson moves."),
+      ].join("\n"),
+    });
+
+    const text = [
+      heading,
+      "",
+      previous
+        ? `${first}, your lesson with ${booking.teacherName} has moved from ${previous}.`
+        : `${first}, your lesson with ${booking.teacherName} has moved to a new time.`,
+      "",
+      ...detailLines(rows),
+      "",
+      `See your booking: ${booking.manageUrl}`,
+      "",
+      "The invitation attached is an update to the one you already have, so your calendar moves this lesson rather than adding a second one.",
+      "Nothing about the payment changes when a lesson moves.",
+    ].join("\n");
+
+    return { subject: `Your lesson has moved to ${dayLabel(start, zone)}`, html, text };
+  }
+
+  const heading = "Your lesson is booked";
+
+  const html = layout({
+    heading,
+    reason: BOOKING_REASON,
+    body: [
+      paragraph(
+        `Good news ${escapeHtml(first)}, ${escapeHtml(booking.teacherName)} has your booking and this time is held for you.`,
+      ),
+      detailTable(rows),
+      button(booking.manageUrl, "See your booking"),
+      quiet(
+        "Your booking page holds everything we know about this lesson, and it is where you go to move it or cancel it.",
+      ),
+      quiet(
+        "The calendar invitation is attached. Open it once and the lesson lands in your own calendar.",
+      ),
+      divider(),
+      paragraph(
+        "You can move or cancel this lesson for free up to 24 hours before it starts. Inside 24 hours the lesson is not refunded, though your teacher can choose to waive that.",
+      ),
+      quiet("If you were not expecting this email, reply to this message and we will look into it."),
+    ].join("\n"),
+  });
+
+  const text = [
+    heading,
+    "",
+    `Good news ${first}, ${booking.teacherName} has your booking and this time is held for you.`,
+    "",
+    ...detailLines(rows),
+    "",
+    `See your booking: ${booking.manageUrl}`,
+    "",
+    "Your booking page holds everything we know about this lesson, and it is where you go to move it or cancel it.",
+    "The calendar invitation is attached. Open it once and the lesson lands in your own calendar.",
+    "",
+    "You can move or cancel this lesson for free up to 24 hours before it starts. Inside 24 hours the lesson is not refunded, though your teacher can choose to waive that.",
+    "",
+    "If you were not expecting this email, reply to this message and we will look into it.",
+  ].join("\n");
+
+  return { subject: `Your lesson with ${booking.teacherName} is booked`, html, text };
+}
+
+/* ── The teacher's copy ──────────────────────────────────────────────────── */
+
+function composeForTeacher(input: {
+  kind: BookingEmailKind;
+  booking: BookingNotification;
+  previousStartsAt?: string;
+}): Composed {
+  const { kind, booking } = input;
+  const start = new Date(booking.startsAt);
+  const end = new Date(booking.endsAt);
+  const zone = booking.teacherTimezone;
+  const when = whenLabel(start, end, zone);
+  const first = firstName(booking.teacherName);
+  const schedule = `${siteUrl()}/teacher/bookings`;
+
+  /* The teacher reads their own clock and the student reads theirs. Where the
+     two differ the email says so, rather than leaving each side to assume the
+     other meant the same half past five. */
+  const studentWhen =
+    safeZone(booking.studentTimezone) === safeZone(zone)
+      ? null
+      : `${whenLabel(start, end, booking.studentTimezone)}, ${zoneCaption(booking.studentTimezone, start)}`;
+
+  /* Gross and the teacher's own share, split with the same helper the ledger
+     row is written from, so nobody is quoted one figure here and paid
+     another. Omitted on a cancellation, where the money is decided by the
+     policy rather than by the price. */
+  const money: DetailRow[] =
+    kind !== "cancelled" && booking.amountMinor > 0
+      ? [
+          {
+            label: "Student paid",
+            value: amountLabel(booking.provider, booking.amountMinor, booking.currency),
+          },
+          {
+            label: "Your share",
+            value: formatMinor(splitCommission(booking.amountMinor).netMinor, booking.currency),
+          },
+        ]
+      : [];
+
+  const rows: DetailRow[] = [
+    { label: "Student", value: booking.studentName },
+    { label: "Lesson", value: booking.gigTitle },
+    { label: kind === "cancelled" ? "Was" : "When", value: when },
+    { label: "Time zone", value: zoneCaption(zone, start) },
+    { label: "Length", value: `${booking.durationMinutes} minutes` },
+    ...money,
+    { label: "Reference", value: booking.reference },
+  ];
+
+  if (kind === "cancelled") {
+    const heading = "A lesson has been cancelled";
+
+    const html = layout({
+      heading,
+      reason: BOOKING_REASON,
+      body: [
+        paragraph(
+          `${escapeHtml(first)}, the lesson below is cancelled. That time is open again on your calendar.`,
+        ),
+        detailTable(rows),
+        studentWhen
+          ? quiet(`For ${escapeHtml(booking.studentName)} that was ${escapeHtml(studentWhen)}.`)
+          : "",
+        button(schedule, "Open your schedule"),
+        quiet("The calendar update attached takes the lesson out of your own calendar."),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    });
+
+    const text = [
+      heading,
+      "",
+      `${first}, the lesson below is cancelled. That time is open again on your calendar.`,
+      "",
+      ...detailLines(rows),
+      ...(studentWhen ? ["", `For ${booking.studentName} that was ${studentWhen}.`] : []),
+      "",
+      `Open your schedule: ${schedule}`,
+      "",
+      "The calendar update attached takes the lesson out of your own calendar.",
+    ].join("\n");
+
+    return { subject: `Cancelled: ${booking.gigTitle} with ${booking.studentName}`, html, text };
+  }
+
+  if (kind === "rescheduled") {
+    const heading = "A lesson has moved";
+    const previous = previousWhen(input.previousStartsAt, booking.durationMinutes, zone);
+
+    const html = layout({
+      heading,
+      reason: BOOKING_REASON,
+      body: [
+        paragraph(
+          previous
+            ? `${escapeHtml(first)}, your lesson with ${escapeHtml(booking.studentName)} has moved from ${escapeHtml(previous)}.`
+            : `${escapeHtml(first)}, your lesson with ${escapeHtml(booking.studentName)} has moved to a new time.`,
+        ),
+        detailTable(rows),
+        studentWhen
+          ? quiet(`For ${escapeHtml(booking.studentName)} that is ${escapeHtml(studentWhen)}.`)
+          : "",
+        button(schedule, "Open your schedule"),
+        quiet(
+          "The invitation attached is an update to the one you already have, so your calendar moves this lesson rather than adding a second one.",
+        ),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    });
+
+    const text = [
+      heading,
+      "",
+      previous
+        ? `${first}, your lesson with ${booking.studentName} has moved from ${previous}.`
+        : `${first}, your lesson with ${booking.studentName} has moved to a new time.`,
+      "",
+      ...detailLines(rows),
+      ...(studentWhen ? ["", `For ${booking.studentName} that is ${studentWhen}.`] : []),
+      "",
+      `Open your schedule: ${schedule}`,
+    ].join("\n");
+
+    return { subject: `Moved: ${booking.gigTitle} with ${booking.studentName}`, html, text };
+  }
+
+  const heading = "You have a new booking";
+
+  const html = layout({
+    heading,
+    reason: BOOKING_REASON,
+    body: [
+      paragraph(
+        `${escapeHtml(first)}, ${escapeHtml(booking.studentName)} has booked ${escapeHtml(booking.gigTitle)} with you.`,
+      ),
+      detailTable(rows),
+      studentWhen
+        ? quiet(`For ${escapeHtml(booking.studentName)} that is ${escapeHtml(studentWhen)}.`)
+        : "",
+      button(schedule, "Open your schedule"),
+      quiet("The calendar invitation is attached, so this lesson can sit in your own calendar too."),
+      divider(),
+      quiet(
+        "A student can move or cancel for free up to 24 hours before the start. Inside 24 hours they forfeit the lesson, and you can waive that from your schedule if you would rather they did not.",
+      ),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  });
+
+  const text = [
+    heading,
+    "",
+    `${first}, ${booking.studentName} has booked ${booking.gigTitle} with you.`,
+    "",
+    ...detailLines(rows),
+    ...(studentWhen ? ["", `For ${booking.studentName} that is ${studentWhen}.`] : []),
+    "",
+    `Open your schedule: ${schedule}`,
+    "",
+    "The calendar invitation is attached, so this lesson can sit in your own calendar too.",
+    "",
+    "A student can move or cancel for free up to 24 hours before the start. Inside 24 hours they forfeit the lesson, and you can waive that from your schedule if you would rather they did not.",
+  ].join("\n");
+
+  return { subject: `New booking with ${booking.studentName}`, html, text };
+}
+
+/**
+ * The time a rescheduled lesson used to be at, in `zone`.
+ *
+ * The end is reconstructed by adding the duration to the old start, which is
+ * safe here in a way it is not in the slot engine: this is a fixed length of
+ * elapsed time on an instant, not a wall clock reading, so a daylight saving
+ * change between the two dates cannot move it.
+ */
+function previousWhen(previousStartsAt: string | undefined, durationMinutes: number, zone: string) {
+  if (!previousStartsAt) return null;
+  const start = new Date(previousStartsAt);
+  const end = new Date(start.getTime() + durationMinutes * 60_000);
+  return whenLabel(start, end, zone);
+}
+
+/**
+ * The student's receipt and the teacher's notice, in one call.
+ *
+ * NEVER throws and never rejects. Three things in here can fail: a malformed
+ * ISO instant reaching Date, an unknown time zone reaching Intl, and Resend
+ * itself. The first two are caught here, the third is already swallowed by
+ * sendEmail, and a caller running inside `after()` has nobody to report to
+ * anyway because the response has gone.
+ *
+ * Do NOT read `ok` as proof that anything was delivered. With no
+ * RESEND_API_KEY sendEmail returns `{ ok: true, skipped: true }` having only
+ * printed the body to the console, so a receipt-sent flag written on `ok`
+ * would be a lie on every keyless install. Check `"skipped" in result` where
+ * that distinction matters. The attachment is not printed at all on that
+ * path, so the console cannot be used to check the invitation.
+ */
+export async function sendBookingNotifications(input: {
+  kind: BookingEmailKind;
+  booking: BookingNotification;
+  /** ISO UTC, on a reschedule only. */
+  previousStartsAt?: string;
+  /** On a cancellation: what the reader is owed, already formatted. */
+  refundMessage?: string;
+}): Promise<{ student: SendResult; teacher: SendResult }> {
+  const { booking, kind } = input;
+
+  try {
+    const studentMail = composeForStudent(input);
+    const teacherMail = composeForTeacher(input);
+
+    /* Two sends rather than one batch call. Resend's batch API drops
+       attachments outright, and a receipt without its invitation is half a
+       receipt. They run in parallel because neither depends on the other, and
+       sendEmail resolves rather than rejects, so one bad address cannot take
+       the other message down with it. */
+    const [student, teacher] = await Promise.all([
+      sendEmail({
+        to: booking.studentEmail,
+        subject: studentMail.subject,
+        html: studentMail.html,
+        text: studentMail.text,
+        attachments: [
+          icsAttachment({
+            booking,
+            kind,
+            attendeeName: booking.studentName,
+            attendeeEmail: booking.studentEmail,
+          }),
+        ],
+      }),
+      sendEmail({
+        to: booking.teacherEmail,
+        subject: teacherMail.subject,
+        html: teacherMail.html,
+        text: teacherMail.text,
+        attachments: [
+          icsAttachment({
+            booking,
+            kind,
+            attendeeName: booking.teacherName,
+            attendeeEmail: booking.teacherEmail,
+          }),
+        ],
+      }),
+    ]);
+
+    return { student, teacher };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Booking email failed";
+    console.error(
+      `[email] the ${kind} notices for ${booking.reference} could not be built: ${message}`,
+    );
+    return { student: { ok: false, error: message }, teacher: { ok: false, error: message } };
+  }
 }

@@ -2,22 +2,27 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, LayoutDashboard, UserRound } from "lucide-react";
+import { BookOpen, CalendarDays, Clock3, LayoutDashboard, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * The three places a teacher goes.
+ * The five places a teacher goes.
  *
  * A plain underline rather than the shared `layoutId` the site header uses:
  * two motion elements answering to the same id would hand the header's marker
  * to this bar the moment both are on screen, which is exactly what happens on
  * every page under /teacher.
+ *
+ * The order follows the order a teacher does things: who you are, what you
+ * teach, when you teach it, and who has booked you.
  */
 
 const LINKS = [
   { href: "/teacher", label: "Overview", icon: LayoutDashboard },
   { href: "/teacher/profile", label: "Your profile", icon: UserRound },
   { href: "/teacher/gigs", label: "Your lessons", icon: BookOpen },
+  { href: "/teacher/availability", label: "Your availability", icon: Clock3 },
+  { href: "/teacher/bookings", label: "Your schedule", icon: CalendarDays },
 ] as const;
 
 export function TeacherNav({ className }: { className?: string }) {

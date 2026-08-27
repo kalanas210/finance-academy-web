@@ -1,14 +1,25 @@
 /**
  * Coaching packages. Prices are PLACEHOLDERS, edit this file only.
- * `sessionMinutes` drives the length of the calendar slot that gets booked.
  *
- * Two price shapes live side by side on purpose. `priceLKR`/`compareAtLKR`
- * are the original rupee fields, still read by the booking wizard and the
- * confirmation screen until S4 reworks checkout. `prices`/`compareAtPrices`
- * are the four-currency shape the marketplace uses from S2 onwards, and are
- * what every public price renders from. `price_lkr` mirrors `priceLKR`; the
- * other three are placeholder figures, not conversions, because nothing in
- * this product converts currency.
+ * MARKETING COPY ONLY. Nothing here is bookable and nothing here is charged.
+ * These figures are illustrative and are rendered by three pages: /courses,
+ * the home page's packages preview, and the shared PackageCard. A real lesson
+ * is a gig, priced by its teacher in four currencies on the `gigs` row, and
+ * the amount a student pays is derived server-side at checkout from that row.
+ * Never wire a price on this page to a payment.
+ *
+ * S4 retired the single-tutor booking wizard that used to read these, so the
+ * parts only it read are now dead weight: `priceLKR`, `compareAtLKR`,
+ * `discoveryCall` and `getPackage` have no reader left anywhere in the app.
+ * They are kept rather than pulled out because a marketplace copy pass over
+ * this file is the client's call, and quietly deleting half a type on the way
+ * past would decide it for them. `sessionMinutes` is still read, by
+ * PackageCard, and no longer drives the length of anything that gets booked.
+ *
+ * `prices`/`compareAtPrices` are the four-currency shape the marketplace has
+ * used since S2 and are what every visible price renders from. `price_lkr`
+ * mirrors `priceLKR`; the other three are placeholder figures, not
+ * conversions, because nothing in this product converts currency.
  */
 
 import type { GigPrices } from "@/lib/money";

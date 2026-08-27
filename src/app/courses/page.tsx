@@ -151,7 +151,7 @@ export default function CoursesPage() {
 
           <Reveal delay={0.1}>
             <div className="mt-12 flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
-              <ButtonLink href="/book" size="lg">
+              <ButtonLink href="/teachers" size="lg">
                 Book a session <Arrow />
               </ButtonLink>
               <ButtonLink href="/contact" variant="outline" size="lg">

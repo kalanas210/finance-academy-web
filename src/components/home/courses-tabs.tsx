@@ -114,7 +114,7 @@ export function CoursesTabs() {
                   <p className="text-sm text-ink-500">
                     Not sure which pathway fits? Start with a free 30-minute discovery session.
                   </p>
-                  <ButtonLink href="/book" size="sm">
+                  <ButtonLink href="/teachers" size="sm">
                     Book now <ArrowUpRight className="size-4" />
                   </ButtonLink>
                 </div>

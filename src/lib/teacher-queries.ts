@@ -8,6 +8,8 @@ import {
   teacherDocuments,
   teacherProfiles,
   user as userTable,
+  type Gig,
+  type TeacherProfile,
 } from "@/lib/db/schema";
 import type { Currency } from "@/lib/regions";
 import { slugify, type TeacherStatus } from "@/lib/teachers";
@@ -56,6 +58,13 @@ export async function profileForUser(userId: string) {
       languages: teacherProfiles.languages,
       country: teacherProfiles.country,
       timezone: teacherProfiles.timezone,
+      /* How this teacher wants their calendar offered. Selected explicitly
+         because this is a named column list: leave them out and the
+         availability editor renders three empty boxes and saves zeros over
+         whatever the teacher had. */
+      minNoticeHours: teacherProfiles.minNoticeHours,
+      bookingHorizonDays: teacherProfiles.bookingHorizonDays,
+      slotStepMinutes: teacherProfiles.slotStepMinutes,
       status: teacherProfiles.status,
       isLive: teacherProfiles.isLive,
       isMock: teacherProfiles.isMock,
@@ -300,6 +309,72 @@ export async function gigById(id: string) {
   if (!db || !isUuid(id)) return null;
 
   const [row] = await db.select().from(gigs).where(eq(gigs.id, id)).limit(1);
+  return row ?? null;
+}
+
+export type BookableGig = {
+  gig: Gig;
+  teacher: Pick<
+    TeacherProfile,
+    | "id"
+    | "slug"
+    | "displayName"
+    | "timezone"
+    | "status"
+    | "isLive"
+    | "minNoticeHours"
+    | "bookingHorizonDays"
+    | "slotStepMinutes"
+  >;
+  teacherUser: { id: string; name: string; email: string };
+};
+
+/**
+ * A gig a student may actually check out.
+ *
+ * One lookup rather than three, because checkout needs the gig, the teacher's
+ * calendar settings and the teacher's account all at once: the account is what
+ * the confirmation email is addressed to. Going through `publiclyVisible` means
+ * a teacher who has been taken down stops being bookable at the same moment
+ * they stop being browsable, with no second definition to keep in step.
+ *
+ * Returns null when there is no database, the id is not a uuid, the gig is
+ * missing or not live, or the teacher is not approved and live. It deliberately
+ * does NOT filter on gig.type: the caller decides, so a group gig can answer
+ * "booking opens soon" rather than a 404.
+ */
+export async function bookableGig(gigId: string): Promise<BookableGig | null> {
+  const db = getDb();
+  if (!db || !isUuid(gigId)) return null;
+
+  const [row] = await db
+    .select({
+      gig: gigs,
+      teacher: {
+        id: teacherProfiles.id,
+        slug: teacherProfiles.slug,
+        displayName: teacherProfiles.displayName,
+        timezone: teacherProfiles.timezone,
+        status: teacherProfiles.status,
+        isLive: teacherProfiles.isLive,
+        minNoticeHours: teacherProfiles.minNoticeHours,
+        bookingHorizonDays: teacherProfiles.bookingHorizonDays,
+        slotStepMinutes: teacherProfiles.slotStepMinutes,
+      },
+      /* Narrowed by hand. This row reaches checkout code that builds emails,
+         and the whole user row carries the age gate's own columns. */
+      teacherUser: {
+        id: userTable.id,
+        name: userTable.name,
+        email: userTable.email,
+      },
+    })
+    .from(gigs)
+    .innerJoin(teacherProfiles, eq(teacherProfiles.id, gigs.teacherProfileId))
+    .innerJoin(userTable, eq(userTable.id, teacherProfiles.userId))
+    .where(and(eq(gigs.id, gigId), eq(gigs.status, "live"), publiclyVisible))
+    .limit(1);
+
   return row ?? null;
 }
 

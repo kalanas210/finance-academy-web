@@ -108,7 +108,7 @@ export default function ContactPage() {
                   <p className="mt-2.5 text-[0.9rem] leading-relaxed text-white/60">
                     The discovery session is free and takes 30 minutes. Pick a time that suits you.
                   </p>
-                  <ButtonLink href="/book" variant="primary" size="sm" className="mt-6">
+                  <ButtonLink href="/teachers" variant="primary" size="sm" className="mt-6">
                     Book a session <Arrow />
                   </ButtonLink>
                 </div>

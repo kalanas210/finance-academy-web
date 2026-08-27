@@ -63,10 +63,17 @@ export function PackagesPreview({ region }: { region?: RegionId }) {
 
         <Reveal delay={0.16}>
           <div className="mt-10 flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
-            <ButtonLink href="/book" size="lg">
+            <ButtonLink href="/teachers" size="lg">
               Book a session <Arrow />
             </ButtonLink>
-            <ButtonLink href="/book" variant="outline" size="lg">
+            {/* This used to open the wizard on its free discovery-call package.
+                That package no longer exists, and pointing a second button at
+                /teachers would just repeat the one beside it, so the softer
+                path now goes where the site already sends "talk to us first"
+                traffic. The label still promises a free call, which is a copy
+                decision for the client alongside the rest of the single-tutor
+                wording on this page. */}
+            <ButtonLink href="/contact" variant="outline" size="lg">
               Free 30-min discovery call
             </ButtonLink>
           </div>

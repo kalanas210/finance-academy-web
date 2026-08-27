@@ -57,7 +57,7 @@ export function RegionHero({ region }: { region: RegionId }) {
           </p>
 
           <div className="mt-9 flex flex-wrap gap-3">
-            <ButtonLink href="/book" size="lg">
+            <ButtonLink href="/teachers" size="lg">
               Book Your First Session <Arrow />
             </ButtonLink>
             <ButtonLink href="/courses" variant="outline" size="lg">

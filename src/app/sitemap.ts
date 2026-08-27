@@ -2,6 +2,12 @@ import type { MetadataRoute } from "next";
 import { REGION_IDS } from "@/lib/regions";
 import { site } from "@/lib/site";
 
+/* `/book` is gone: next.config.ts 308s it to /teachers, and a sitemap should
+   only ever list the destination of a redirect, never the redirect itself.
+   /teachers takes over as the page every conversion path now points at, so it
+   carries the weight /book used to. /checkout and /account are deliberately
+   absent: both require a signed-in student and neither has anything for a
+   crawler to index. */
 const routes = [
   "",
   "/about",
@@ -9,7 +15,6 @@ const routes = [
   "/testimonials",
   "/resources",
   "/contact",
-  "/book",
   "/teach",
   "/teachers",
 ];
@@ -28,7 +33,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority:
       route === ""
         ? 1
-        : route === "/book"
+        : route === "/teachers"
           ? 0.9
           : regionRoutes.includes(route)
             ? 0.9
