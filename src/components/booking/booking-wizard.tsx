@@ -23,7 +23,8 @@ import {
 import { discoveryCall, packageGroups, packages, type CoachingPackage } from "@/lib/packages";
 import { timezoneOptions } from "@/lib/availability";
 import type { BookingResult, BookingRequest } from "@/lib/booking-types";
-import { cn, formatLKR } from "@/lib/utils";
+import { formatMoney } from "@/lib/money";
+import { cn } from "@/lib/utils";
 import { Arrow, Button } from "@/components/ui/button";
 import { PackageCard } from "@/components/packages/package-card";
 import { BookingCalendar } from "./calendar";
@@ -76,6 +77,7 @@ const discoveryPackage: CoachingPackage = {
   hours: null,
   sessionMinutes: discoveryCall.sessionMinutes,
   priceLKR: 0,
+  prices: discoveryCall.prices,
   summary: discoveryCall.summary,
   includes: [],
   badge: "Free",
@@ -426,6 +428,12 @@ export function BookingWizard() {
                               pkg={p}
                               selected={packageId === p.id}
                               onSelect={setPackageId}
+                              /* This flow charges in rupees through PayHere
+                                 until S4 reworks checkout, so the cards are
+                                 pinned to match the total rather than
+                                 following the reader's region and quoting a
+                                 currency the payment will not be in. */
+                              region="lk"
                             />
                           ))}
                       </div>
@@ -734,7 +742,7 @@ export function BookingWizard() {
                     <div className="mt-6 flex items-end justify-between border-t border-line pt-6">
                       <span className="text-[0.85rem] font-semibold text-ink-400">Total</span>
                       <span className="text-[2rem] leading-none text-ink-900">
-                        {pkg.priceLKR === 0 ? "Free" : formatLKR(pkg.priceLKR)}
+                        {pkg.priceLKR === 0 ? "Free" : formatMoney("lk", pkg.prices)}
                       </span>
                     </div>
 
@@ -757,7 +765,7 @@ export function BookingWizard() {
                         </>
                       ) : (
                         <>
-                          <CreditCard className="size-4" /> Pay {formatLKR(pkg.priceLKR)} securely
+                          <CreditCard className="size-4" /> Pay {formatMoney("lk", pkg.prices)} securely
                         </>
                       )}
                     </Button>
@@ -826,7 +834,7 @@ export function BookingWizard() {
               <div className="flex items-end justify-between border-t border-line px-6 py-5">
                 <span className="text-[0.85rem] font-semibold text-ink-400">Total</span>
                 <span className="text-[1.5rem] leading-none text-ink-900">
-                  {pkg ? (pkg.priceLKR === 0 ? "Free" : formatLKR(pkg.priceLKR)) : "–"}
+                  {pkg ? (pkg.priceLKR === 0 ? "Free" : formatMoney("lk", pkg.prices)) : "–"}
                 </span>
               </div>
             </div>

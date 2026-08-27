@@ -4,6 +4,7 @@ import { PackageCard } from "@/components/packages/package-card";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { Reveal } from "@/components/ui/reveal";
 import { Arrow, ButtonLink } from "@/components/ui/button";
+import type { RegionId } from "@/lib/regions";
 
 const steps = [
   { icon: CalendarCheck2, title: "Pick a slot", copy: "Choose a package, then a date and time in your own time zone." },
@@ -11,7 +12,13 @@ const steps = [
   { icon: Video, title: "Get your link", copy: "The session lands in your calendar with a video link, instantly." },
 ];
 
-export function PackagesPreview() {
+/**
+ * `region` is passed wherever the server already knows it: the four regional
+ * landings from their URL, and `/` from the cookie or country header. Left
+ * out, the cards fall back to the reader's region from the provider, which is
+ * what the static pages elsewhere on the site do.
+ */
+export function PackagesPreview({ region }: { region?: RegionId }) {
   const featured = packages.filter((p) => p.group === "hours");
 
   return (
@@ -31,7 +38,7 @@ export function PackagesPreview() {
         <div className="mt-14 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
           {featured.map((p, i) => (
             <Reveal key={p.id} delay={i * 0.06} className="h-full">
-              <PackageCard pkg={p} compact />
+              <PackageCard pkg={p} compact region={region} />
             </Reveal>
           ))}
         </div>

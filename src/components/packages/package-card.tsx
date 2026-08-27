@@ -2,7 +2,10 @@
 
 import { Check, Clock3 } from "lucide-react";
 import type { CoachingPackage } from "@/lib/packages";
-import { cn, formatLKR } from "@/lib/utils";
+import { useRegion } from "@/components/regions/region-provider";
+import { currencyFor, formatCurrency, formatMoney, priceFor } from "@/lib/money";
+import type { RegionId } from "@/lib/regions";
+import { cn } from "@/lib/utils";
 
 type Props = {
   pkg: CoachingPackage;
@@ -10,11 +13,28 @@ type Props = {
   onSelect?: (id: string) => void;
   /** Compact cards hide the includes list, used on the home page strip. */
   compact?: boolean;
+  /**
+   * Pins the price to one region instead of following the reader's.
+   *
+   * Worth doing wherever the server already knows the answer. On /nz the URL
+   * settles it at build time, so passing it here means the prerendered HTML
+   * carries New Zealand dollars rather than showing US dollars until
+   * hydration corrects them. That matters on exactly the pages built to be
+   * found by a search engine, which reads the HTML and not the correction.
+   */
+  region?: RegionId;
 };
 
-export function PackageCard({ pkg, selected, onSelect, compact }: Props) {
+export function PackageCard({ pkg, selected, onSelect, compact, region: pinned }: Props) {
   const interactive = Boolean(onSelect);
   const Wrapper = interactive ? "button" : "div";
+
+  /* Prices follow the reader's region. On a prerendered page the server
+     renders the global figure and the provider corrects it after mount,
+     which is the trade that keeps these pages static. */
+  const { region: reader } = useRegion();
+  const region = pinned ?? reader;
+  const price = priceFor(region, pkg.prices);
 
   return (
     <Wrapper
@@ -85,16 +105,18 @@ export function PackageCard({ pkg, selected, onSelect, compact }: Props) {
 
       <div className="mt-auto flex flex-wrap items-end justify-between gap-x-3 gap-y-1 pt-6">
         <div>
-          {pkg.compareAtLKR ? (
-            <p className="text-[0.8rem] text-ink-300 line-through">{formatLKR(pkg.compareAtLKR)}</p>
+          {pkg.compareAtPrices ? (
+            <p className="text-[0.8rem] text-ink-500 line-through">
+              {formatMoney(region, pkg.compareAtPrices)}
+            </p>
           ) : null}
           <p className="whitespace-nowrap text-[clamp(1.35rem,1.4vw,1.65rem)] leading-none text-ink-900">
-            {formatLKR(pkg.priceLKR)}
+            {price === 0 ? "Free" : formatMoney(region, pkg.prices)}
           </p>
         </div>
-        {pkg.hours ? (
+        {pkg.hours && price > 0 ? (
           <p className="whitespace-nowrap pb-1 text-[0.72rem] text-ink-400">
-            {formatLKR(Math.round(pkg.priceLKR / pkg.hours))}/hr
+            {formatCurrency(Math.round(price / pkg.hours), currencyFor(region))}/hr
           </p>
         ) : null}
       </div>

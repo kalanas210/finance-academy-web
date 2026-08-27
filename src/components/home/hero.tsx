@@ -1,5 +1,19 @@
 "use client";
 
+/**
+ * NOT CURRENTLY MOUNTED. Kept deliberately, pending a client decision.
+ *
+ * This is the four-stage slideshow hero (School, University, Professional,
+ * Career) the client reviewed and signed off in August 2026. S2 replaced the
+ * home page with the regional landing, whose hero names the visitor's own
+ * qualifications instead, so nothing renders this today.
+ *
+ * It has not been deleted because retiring an approved piece of design is the
+ * client's call, not a side effect of the region work. If they want the
+ * slideshow back on `/`, it goes in `RegionLanding` in place of `RegionHero`,
+ * and the region then has to reach it as a prop.
+ */
+
 import Image from "next/image";
 import { Fragment, useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";

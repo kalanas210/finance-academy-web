@@ -17,7 +17,8 @@ import {
 import type { BookingResult } from "@/lib/booking-types";
 import type { CoachingPackage } from "@/lib/packages";
 import { Arrow, ButtonLink } from "@/components/ui/button";
-import { cn, formatLKR } from "@/lib/utils";
+import { formatMoney } from "@/lib/money";
+import { cn } from "@/lib/utils";
 
 export function Confirmation({
   result,
@@ -111,7 +112,7 @@ export function Confirmation({
             {format(zoned, "h:mm a")}, {pkg.sessionMinutes} minutes ({result.timezone})
           </Detail>
           <Detail label="Amount paid">
-            {pkg.priceLKR === 0 ? "Free" : formatLKR(pkg.priceLKR)}
+            {pkg.priceLKR === 0 ? "Free" : formatMoney("lk", pkg.prices)}
           </Detail>
           <Detail label="Delivered">
             {result.meetingLink ? "Online · video link below" : "Online · link to follow by email"}

@@ -259,6 +259,58 @@ protection, never less); and signup tells a visitor when an email address is
 already registered, which is friendlier but does disclose that the account
 exists.
 
+## What S2 built, and what it constrains
+
+- **Never read `cookies()` or `headers()` in `src/app/layout.tsx`.** A dynamic
+  API in the root layout opts the ENTIRE app out of static rendering, because
+  every route is nested under it. That single rule is why `/` is the only
+  dynamic marketing route and the four region landings stay prerendered.
+  - Server components that need the region: `getRegion()` from
+    `src/lib/region-server.ts`. It costs that one route its prerendering.
+  - Client components: `useRegion()` from
+    `src/components/regions/region-provider.tsx`. It reads the `ll_region`
+    cookie through `useSyncExternalStore`, with a server snapshot of `global`,
+    so a prerendered page shows global prices until hydration corrects them.
+- **`src/app/[region]/page.tsx` catches every one-segment URL** that is not a
+  real static route. `/consent` used to 404 and would have started rendering a
+  landing page without a guard. Two guards are in place, deliberately both:
+  `dynamicParams = false`, and `toRegion()` plus `notFound()` inside the page.
+  The first silently stops working if anyone enables Cache Components in
+  `next.config.ts`. Any NEW top-level route (S3's `/teach` and `/teachers`) is
+  a static segment and outranks the dynamic one, so it is safe.
+- **Prices.** `GigPrices` in `src/lib/money.ts` uses the gig's own column
+  names (`price_lkr` and friends). `gigPrices(row)` adapts a Drizzle `gigs`
+  row, whose properties are camelCase (`priceLkr`), so S3 should hand rows
+  through it rather than spelling the mapping out at each call site. Nothing
+  in this file converts currency, and nothing downstream should.
+- **`PackageCard` takes an optional `region`** that pins the currency instead
+  of following the reader. Pass it wherever the server already knows the
+  answer, so the HTML a crawler sees carries the right currency. The booking
+  wizard pins `"lk"` because that flow charges in rupees until S4.
+- **The desktop nav breakpoint is 1120px**, not the 960px it was. The bar
+  physically overflowed once it carried a region control beside the account
+  link and the booking button. Below 1120 the drawer takes over, and the
+  drawer holds the same things.
+- **`/api/region` is how detection reaches the browser.** The server can see
+  the country header, the browser cannot. On a first visit with no cookie the
+  provider calls this route once; it resolves the region and writes the
+  cookie, so the prerendered pages correct themselves on hydration. Without
+  it, a visitor detected as New Zealand saw NZ$ on `/` and US$ on `/courses`.
+
+Three things S2 leaves for the client:
+
+- **The four-stage home slideshow is no longer mounted.** `/` now shows the
+  regional hero. `src/components/home/hero.tsx` is kept, not deleted, because
+  retiring approved design is the client's call. Ask whether they want it
+  back on `/`.
+- **`/lk` markets Grade 5 scholarship coaching, which the age gate refuses.**
+  A Grade 5 student is about ten, and S1 refuses under-13s outright. The
+  curriculum list came from the locked decisions, so it stays, but the client
+  has to choose: drop Grade 5, or let a parent hold the account.
+- **The NCEA subject list was corrected** to Commerce at Level 1 with
+  Accounting, Economics and Business Studies at Levels 2 and 3, following the
+  NCEA Change Programme. Worth a glance from someone who teaches it.
+
 ## Local development
 
 ```bash

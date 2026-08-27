@@ -3,6 +3,7 @@ import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
+import { RegionProvider } from "@/components/regions/region-provider";
 import { site } from "@/lib/site";
 import "./globals.css";
 
@@ -53,9 +54,14 @@ export default function RootLayout({
         >
           Skip to content
         </a>
-        <SiteHeader />
-        <main id="main">{children}</main>
-        <SiteFooter />
+        {/* The provider is a client component and reads nothing on the
+            server, so the layout stays static and every page under it keeps
+            its prerendering. Do NOT add cookies() or headers() here. */}
+        <RegionProvider>
+          <SiteHeader />
+          <main id="main">{children}</main>
+          <SiteFooter />
+        </RegionProvider>
       </body>
     </html>
   );

@@ -9,6 +9,7 @@ import { accountNav, nav, site } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import { LemonMark } from "@/components/ui/brand-icons";
 import { Arrow, ButtonLink } from "@/components/ui/button";
+import { RegionChoices, RegionSwitcher } from "@/components/regions/region-switcher";
 
 export function SiteHeader() {
   const pathname = usePathname();
@@ -40,12 +41,12 @@ export function SiteHeader() {
     if (open) setOpen(false);
   }
 
-  /* Past 960px the drawer is display:none, which on its own would strand the
+  /* Past the desktop breakpoint the drawer is display:none, which on its own would strand the
      body scroll lock and leave the page frozen after a rotation. Closing it
      explicitly keeps the two in step. */
   useEffect(() => {
     if (!open) return;
-    const mq = window.matchMedia("(min-width: 960px)");
+    const mq = window.matchMedia("(min-width: 1120px)");
     const sync = () => {
       if (mq.matches) setOpen(false);
     };
@@ -77,10 +78,10 @@ export function SiteHeader() {
       >
         {/* Main bar */}
         <div className="border-b border-line">
-          <div className="container-site flex h-[68px] items-center justify-between gap-4 lg:h-[76px] min-[960px]:gap-6 xl:gap-8">
+          <div className="container-site flex h-[68px] items-center justify-between gap-4 lg:h-[76px] min-[1120px]:gap-6 xl:gap-8">
             <Brand />
 
-            <nav className="hidden items-center gap-6 min-[960px]:flex xl:gap-8">
+            <nav className="hidden items-center gap-5 min-[1120px]:flex xl:gap-8">
               {nav.map((item) => {
                 const active =
                   item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -107,19 +108,21 @@ export function SiteHeader() {
             </nav>
 
             <div className="flex items-center gap-3">
+              <RegionSwitcher className="hidden min-[1120px]:block" />
+
               {/* The app entry, kept visually quieter than the booking CTA so
                   the primary action on the page stays the primary action. */}
               <Link
                 href={accountNav.href}
                 className={cn(
-                  "hidden items-center gap-2 py-2 text-[0.9rem] font-semibold transition-colors duration-200 min-[960px]:flex",
+                  "hidden items-center gap-2 py-2 text-[0.9rem] font-semibold transition-colors duration-200 min-[1120px]:flex",
                   pathname.startsWith(accountNav.href)
                     ? "text-pine-800"
                     : "text-ink-500 hover:text-ink-900",
                 )}
               >
                 <UserRound className="size-[1.05rem]" />
-                {accountNav.label}
+                <span className="sr-only xl:not-sr-only">{accountNav.label}</span>
               </Link>
 
               <ButtonLink href="/book" size="sm" className="hidden sm:inline-flex">
@@ -130,7 +133,7 @@ export function SiteHeader() {
                 type="button"
                 onClick={() => setOpen(true)}
                 aria-label="Open menu"
-                className="grid size-11 shrink-0 place-items-center border border-line-strong text-ink-800 transition-colors hover:bg-canvas-2 min-[960px]:hidden"
+                className="grid size-11 shrink-0 place-items-center border border-line-strong text-ink-800 transition-colors hover:bg-canvas-2 min-[1120px]:hidden"
               >
                 <Menu className="size-5" />
               </button>
@@ -146,14 +149,14 @@ export function SiteHeader() {
             <motion.button
               type="button"
               aria-label="Close menu"
-              className="fixed inset-0 z-[60] bg-pine-950/45 min-[960px]:hidden"
+              className="fixed inset-0 z-[60] bg-pine-950/45 min-[1120px]:hidden"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setOpen(false)}
             />
             <motion.aside
-              className="fixed right-0 top-0 z-[61] flex h-dvh w-[min(400px,88vw)] flex-col overflow-y-auto overscroll-contain drawer-tight border-l-[3px] border-l-accent-400 bg-[#fffdf6] pb-8 pl-6 pr-[max(1.5rem,env(safe-area-inset-right))] pt-6 sm:pl-7 min-[960px]:hidden"
+              className="fixed right-0 top-0 z-[61] flex h-dvh w-[min(400px,88vw)] flex-col overflow-y-auto overscroll-contain drawer-tight border-l-[3px] border-l-accent-400 bg-[#fffdf6] pb-8 pl-6 pr-[max(1.5rem,env(safe-area-inset-right))] pt-6 sm:pl-7 min-[1120px]:hidden"
               initial={{ x: "100%" }}
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
@@ -220,6 +223,10 @@ export function SiteHeader() {
                 </ButtonLink>
               </div>
 
+              <div className="mt-8 border-t border-line pt-6">
+                <RegionChoices onPick={() => setOpen(false)} />
+              </div>
+
               <div className="drawer-foot mt-auto space-y-3 pt-10 text-sm text-ink-500">
                 <a href={`mailto:${site.email}`} className="flex items-center gap-3 hover:text-ink-900">
                   <Mail className="size-4 text-brand-600" /> {site.email}
@@ -241,13 +248,13 @@ export function SiteHeader() {
 
 function Brand() {
   return (
-    <Link href="/" className="flex items-center gap-3">
+    <Link href="/" className="flex shrink-0 items-center gap-3">
       <LemonMark className="size-9 shrink-0" />
       <span className="flex flex-col leading-none">
         <span className="text-[1.25rem] font-semibold tracking-[-0.03em] text-ink-900">
           Lemon Learning
         </span>
-        <span className="mt-1.5 text-[0.5rem] font-bold uppercase tracking-[0.24em] text-brand-600">
+        <span className="mt-1.5 whitespace-nowrap text-[0.5rem] font-bold uppercase tracking-[0.24em] text-brand-600">
           School · University · Professional
         </span>
       </span>
