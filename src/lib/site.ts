@@ -28,6 +28,21 @@ export const nav = [
 ] as const;
 
 /**
+ * Recruiting teachers, kept out of `nav` on purpose.
+ *
+ * Two reasons. `nav` speaks to students and the parents paying for lessons,
+ * and "teach with us" addresses a different audience entirely, so it competes
+ * for attention it should not have. And measured: a seventh item overflows
+ * the desktop bar at every width once the bar also carries a region control,
+ * an account link and the booking button. It lives in the footer, on the
+ * account page, and wherever a page has room to invite someone properly.
+ */
+export const teachNav = { label: "Teach with us", href: "/teach" } as const;
+
+/** The public teacher directory. Reachable from the footer and the drawer. */
+export const teachersNav = { label: "Our teachers", href: "/teachers" } as const;
+
+/**
  * The signed-in entry point, kept out of `nav` on purpose.
  *
  * `nav` is the marketing site's own list and drives the desktop bar, the

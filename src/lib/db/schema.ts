@@ -375,7 +375,22 @@ export const teacherProfiles = pgTable(
     /** Seeded launch content, deletable from /admin. */
     isMock: boolean("is_mock").notNull().default(false),
 
+    /* Two notes, deliberately. `adminNotes` is the reviewers' own scratchpad
+       and the applicant never sees it. `reviewNote` is what the admin writes
+       TO the applicant when asking for more, or explaining a rejection, and
+       it is shown on their application page. */
     adminNotes: text("admin_notes"),
+    reviewNote: text("review_note"),
+
+    /* Accepted in the wizard rather than uploaded. The teacher agreement
+       covers lesson recording, which is the consent the child-safety story
+       depends on, so both are stamped rather than stored as booleans. */
+    agreementAcceptedAt: ts("agreement_accepted_at"),
+    childSafetyDeclaredAt: ts("child_safety_declared_at"),
+
+    /** Furthest wizard step reached, so a draft resumes where it stopped. */
+    draftStep: integer("draft_step").notNull().default(0),
+
     submittedAt: ts("submitted_at"),
     verifiedAt: ts("verified_at"),
     verifiedBy: text("verified_by").references(() => user.id, { onDelete: "set null" }),
@@ -387,6 +402,58 @@ export const teacherProfiles = pgTable(
     index("teacher_profiles_is_live_idx").on(t.isLive),
   ],
 );
+
+/**
+ * The application's paper trail.
+ *
+ * One row per status change, never updated. The admin panel renders it as a
+ * timeline, and it is what lets a rejected applicant reapply without losing
+ * the history of why they were rejected the first time.
+ *
+ * The current status still lives on teacher_profiles: a teacher has exactly
+ * one profile, and approval is "flip this profile live" rather than "create
+ * something new", so a second table holding a second copy of the status would
+ * be two sources of truth for one fact.
+ */
+export const teacherApplicationEvents = pgTable(
+  "teacher_application_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    teacherProfileId: uuid("teacher_profile_id")
+      .notNull()
+      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
+
+    /** Null on the first event, where there is nothing to move from. */
+    fromStatus: teacherStatusEnum("from_status"),
+    toStatus: teacherStatusEnum("to_status").notNull(),
+
+    /** What the admin said, if anything. Visible to the applicant. */
+    note: text("note"),
+    /** Null when the applicant themselves caused it, by submitting. */
+    actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
+
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("teacher_application_events_profile_idx").on(t.teacherProfileId, t.createdAt)],
+);
+
+/**
+ * What a teacher is allowed to charge, per currency.
+ *
+ * Admin-configurable, and the gig editor refuses anything outside the range.
+ * Stored in major units to match the gig price columns, and one row per
+ * currency so the four can move independently: a sensible floor in rupees is
+ * not a sensible floor in New Zealand dollars, and there is no conversion
+ * between them anywhere in this product.
+ */
+export const priceGuardrails = pgTable("price_guardrails", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  currency: currencyEnum("currency").notNull().unique(),
+  minPrice: price("min_price").notNull().default(0),
+  maxPrice: price("max_price").notNull().default(0),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  ...stamps,
+});
 
 export const teacherDocuments = pgTable(
   "teacher_documents",
@@ -416,7 +483,11 @@ export const teacherDocuments = pgTable(
     ...stamps,
   },
   (t) => [
-    index("teacher_documents_profile_idx").on(t.teacherProfileId),
+    /* One document per kind, enforced by the database rather than by a
+       read-then-write in the upload route. Two uploads racing each other
+       would otherwise leave a reviewer with two identity documents and no
+       way to tell which is current. */
+    uniqueIndex("teacher_documents_profile_kind_uidx").on(t.teacherProfileId, t.kind),
     index("teacher_documents_expires_at_idx").on(t.expiresAt),
   ],
 );
@@ -945,7 +1016,10 @@ export type Consent = typeof consents.$inferSelect;
 export type NewConsent = typeof consents.$inferInsert;
 export type TeacherProfile = typeof teacherProfiles.$inferSelect;
 export type TeacherDocument = typeof teacherDocuments.$inferSelect;
+export type TeacherApplicationEvent = typeof teacherApplicationEvents.$inferSelect;
+export type PriceGuardrail = typeof priceGuardrails.$inferSelect;
 export type Gig = typeof gigs.$inferSelect;
+export type NewGig = typeof gigs.$inferInsert;
 export type Booking = typeof bookings.$inferSelect;
 export type NewBooking = typeof bookings.$inferInsert;
 export type LessonSession = typeof lessonSessions.$inferSelect;

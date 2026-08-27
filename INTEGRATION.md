@@ -178,3 +178,130 @@ is no database yet, so paid orders are not persisted. Right now the booking is
 created from the browser's success callback. Before going live, store the order
 in that route and create the calendar event from there, so a closed browser tab
 cannot lose a paid booking.
+
+---
+
+## Part 3 — Teacher verification files (backups that actually restore)
+
+When a teacher applies, they upload identity documents: a passport or licence,
+a photo of themselves holding it, their qualifications, and a police vet or
+Working With Children Check. These are the most sensitive files the platform
+holds, and unlike everything else on the site they do **not** live in the
+database. They are files on the server's disk.
+
+Nothing here needs configuring to work. It works now. What follows is what you
+need to know to back it up, and one decision only you can make.
+
+### 1. Know where the files are
+
+Two directories, with deliberately different rules:
+
+| What | Where | Public? |
+| --- | --- | --- |
+| Verification documents | `web/var/uploads/` | No, never |
+| Profile photos | `web/var/public-uploads/` | Yes, served through a route |
+
+Both sit under `web/var/`. Neither is inside `web/public/`, and `web/var/` is
+listed in `.gitignore`, so none of it is ever committed to the repository.
+That is intentional on both counts: files in `web/public/` are served to
+anyone who guesses the filename, and files in git are copied to every machine
+that clones the project.
+
+### 2. Understand why the documents have no address
+
+A verification document has **no public URL at all**. There is no link you
+could paste into an email, and no filename anyone could guess. The only way to
+read one is through:
+
+```
+/api/teacher/documents/<id>
+```
+
+That route checks who is asking before it sends a single byte. It serves the
+file to the teacher who uploaded it, and to an admin. Everybody else gets a
+404, including signed-in students and other teachers, and including anyone who
+somehow learns the id. A 404 rather than a 403 is on purpose: a "forbidden"
+reply would confirm the document exists.
+
+Profile photos are different, because they are meant to be seen. They are
+served through `/api/uploads/profiles/<key>` and need no permission.
+
+### 3. Back up `web/var/` alongside the database
+
+> **This is the part that matters.** A database backup does **not** include
+> these files. `pg_dump` copies rows, and the rows only hold the file's name,
+> its type and its size. The passport scan itself is on disk. Restore from a
+> database backup alone and an admin will one day open an application, see the
+> document row sitting there, and find the file gone.
+
+So the nightly backup is two commands, not one:
+
+```bash
+# 1. the database
+pg_dump -U postgres -d lemon -Fc -f /backups/lemon-$(date +%F).dump
+
+# 2. the uploaded files, which the line above does not touch
+tar -czf /backups/lemon-var-$(date +%F).tar.gz \
+    -C /srv/lemon-learning/web var
+```
+
+Adjust `/srv/lemon-learning/web` to wherever the application is checked out on
+the VPS. The `-C` puts the `var` directory at the root of the archive, so a
+restore is:
+
+```bash
+tar -xzf /backups/lemon-var-2026-08-27.tar.gz -C /srv/lemon-learning/web
+```
+
+Two things worth doing once, rather than discovering later:
+
+1. Copy both files off the VPS. A backup on the same disk as the thing it is
+   backing up is not a backup.
+2. Restore them onto a spare machine and open one teacher's application end to
+   end. An untested backup is a guess.
+
+### 4. Decide how long identity documents are kept
+
+**This one is yours to answer, and we have not assumed anything.**
+
+These are passports, driver licences and police checks belonging to real
+people, many of whom will never teach a lesson on the platform. Keeping them
+forever is a liability that grows every month. Deleting them too eagerly loses
+the evidence that a teacher was checked before they were let near a child.
+
+Nothing currently deletes them. The questions to settle are:
+
+- When an application is **rejected**, how long do the documents stay? Long
+  enough to handle an appeal, and then gone?
+- When a teacher **leaves or is removed**, how long do you keep the proof they
+  were verified? Your insurer or a regulator may have a view here, and their
+  view outranks convenience.
+- Does an **expired** police vet get deleted when it is replaced, or kept as
+  history?
+
+Once you decide, it becomes a scheduled job and an entry in the privacy policy.
+Tell us the retention periods and we will build it. Until then the documents
+accumulate, which is safe but not indefinitely sensible.
+
+### 5. Swap to object storage at deploy time
+
+Local disk is right for one VPS and wrong for two. When the platform outgrows a
+single server, or when you would rather someone else worried about disk
+failure, the files move to OVH Object Storage or any other S3-compatible
+bucket.
+
+That change is confined to **one file**:
+
+```
+web/src/lib/storage.ts
+```
+
+It exposes `put`, `open` and `remove`, and hands callers back an opaque key
+rather than a filesystem path. Nothing that stores or reads a document knows
+where the bytes actually are, so pointing that file at a bucket changes the
+storage without touching the upload route, the admin viewer or the database.
+
+Two things stay true after the move, and should be checked when it happens:
+the document bucket is private with no public read access, and the documents
+are still reached only through `/api/teacher/documents/<id>`. If a document
+ever gains a URL a browser can open directly, something has gone wrong.

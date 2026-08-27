@@ -2,7 +2,17 @@ import type { MetadataRoute } from "next";
 import { REGION_IDS } from "@/lib/regions";
 import { site } from "@/lib/site";
 
-const routes = ["", "/about", "/courses", "/testimonials", "/resources", "/contact", "/book"];
+const routes = [
+  "",
+  "/about",
+  "/courses",
+  "/testimonials",
+  "/resources",
+  "/contact",
+  "/book",
+  "/teach",
+  "/teachers",
+];
 
 /* The regional landings are real destinations, not redirects, so they belong
    in the sitemap. They rank just under the home page and above the rest. */

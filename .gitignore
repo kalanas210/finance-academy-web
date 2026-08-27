@@ -33,6 +33,10 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# uploaded files: teacher identity documents and profile photos.
+# NEVER commit these, and never move them under public/.
+/var
+
 # vercel
 .vercel
 

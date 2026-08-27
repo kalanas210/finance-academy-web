@@ -297,6 +297,53 @@ exists.
   cookie, so the prerendered pages correct themselves on hydration. Without
   it, a visitor detected as New Zealand saw NZ$ on `/` and US$ on `/courses`.
 
+## What S3 built, and what it constrains
+
+- **The application state lives on `teacher_profiles`**, not in a separate
+  `teacher_applications` table. A teacher has one profile, and approval is
+  "flip this profile live", so a second table holding a second copy of the
+  status would be two sources of truth for one fact. The history is in
+  `teacher_application_events`, one immutable row per transition.
+- **`publiclyVisible` in `src/lib/teacher-queries.ts` is the only definition
+  of "a student can see this teacher"** (`approved` AND `isLive`). Every
+  public read goes through it. Do not write a second one.
+- **`profileForUser` deliberately does not select `adminNotes`.** That row is
+  handed to client components, and everything a client component receives is
+  serialised into the page's own payload where the applicant can read it. The
+  admin path has `applicationDetail` for the full row. If you add a private
+  column to `teacher_profiles`, keep it out of `profileForUser`.
+- **`decideApplicationAction` has a transition table and approval
+  preconditions.** A draft can never be approved, and approval refuses when
+  the declarations are unsigned, a required document is missing, or a safety
+  document has already expired. A reviewer still has to read the documents;
+  what the code guarantees is that it will not publish somebody whose
+  paperwork is not even there.
+- **Verification documents have no URL.** They live under `web/var/uploads/`,
+  which Next does not serve, and are readable only through
+  `/api/teacher/documents/<id>`, which answers to the uploader and an admin.
+  Uploads go through Route Handlers, not Server Actions, because an action
+  caps the whole request body at 1MB. See INTEGRATION.md Part 3 for the backup
+  point: a database backup alone does not include these files.
+- **Seeded teachers never carry a verified badge.** `npm run seed:mock`
+  leaves `verifiedAt` null and the public pages label them "Example profile",
+  because /teachers tells a parent that every teacher shown has passed an
+  identity and police check, and nobody has checked an invented person.
+
+Three things S3 leaves for the client:
+
+- **18 is a safe default, not a client decision.** Nothing in the locked
+  decisions set a minimum teaching age. `MIN_TEACHER_AGE` in
+  `src/lib/teachers.ts` is one line to change.
+- **Nothing deletes a verification document, ever.** These are identity
+  documents about real people. A retention rule (delete on rejection, delete
+  N years after a teacher leaves) is a decision the client has to make, and
+  INTEGRATION.md Part 3 states it as an open question rather than inventing
+  one.
+- **An expiring police check does not yet take a teacher down.** The admin
+  sees an upcoming-expiry list and approval refuses an already-expired
+  document, but no scheduled job clears `isLive` when one lapses in service.
+  That belongs with the other cron work in S5.
+
 Three things S2 leaves for the client:
 
 - **The four-stage home slideshow is no longer mounted.** `/` now shows the

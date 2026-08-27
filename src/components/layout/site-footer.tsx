@@ -2,10 +2,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { Mail, MapPin, Phone } from "lucide-react";
 import { FacebookIcon, LemonMark, LinkedinIcon, YoutubeIcon } from "@/components/ui/brand-icons";
-import { nav, regions, site } from "@/lib/site";
+import { accountNav, nav, regions, site, teachersNav, teachNav } from "@/lib/site";
 import { Arrow } from "@/components/ui/button";
 
-const quickLinks = nav.filter((n) => n.href !== "/");
+const quickLinks = [...nav.filter((n) => n.href !== "/"), teachersNav, teachNav, accountNav];
 
 const programmes = [
   { label: "School Commerce & Accounting", href: "/courses#school" },

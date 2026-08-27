@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Mail, Menu, Phone, UserRound, X } from "lucide-react";
-import { accountNav, nav, site } from "@/lib/site";
+import { accountNav, nav, site, teachersNav, teachNav } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import { LemonMark } from "@/components/ui/brand-icons";
 import { Arrow, ButtonLink } from "@/components/ui/button";
@@ -46,7 +46,7 @@ export function SiteHeader() {
      explicitly keeps the two in step. */
   useEffect(() => {
     if (!open) return;
-    const mq = window.matchMedia("(min-width: 1120px)");
+    const mq = window.matchMedia("(min-width: 1200px)");
     const sync = () => {
       if (mq.matches) setOpen(false);
     };
@@ -78,10 +78,10 @@ export function SiteHeader() {
       >
         {/* Main bar */}
         <div className="border-b border-line">
-          <div className="container-site flex h-[68px] items-center justify-between gap-4 lg:h-[76px] min-[1120px]:gap-6 xl:gap-8">
+          <div className="container-site flex h-[68px] items-center justify-between gap-4 lg:h-[76px] min-[1200px]:gap-5 xl:gap-6">
             <Brand />
 
-            <nav className="hidden items-center gap-5 min-[1120px]:flex xl:gap-8">
+            <nav className="hidden items-center gap-5 min-[1200px]:flex xl:gap-6">
               {nav.map((item) => {
                 const active =
                   item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -108,14 +108,14 @@ export function SiteHeader() {
             </nav>
 
             <div className="flex items-center gap-3">
-              <RegionSwitcher className="hidden min-[1120px]:block" />
+              <RegionSwitcher className="hidden min-[1200px]:block" />
 
               {/* The app entry, kept visually quieter than the booking CTA so
                   the primary action on the page stays the primary action. */}
               <Link
                 href={accountNav.href}
                 className={cn(
-                  "hidden items-center gap-2 py-2 text-[0.9rem] font-semibold transition-colors duration-200 min-[1120px]:flex",
+                  "hidden items-center gap-2 py-2 text-[0.9rem] font-semibold transition-colors duration-200 min-[1200px]:flex",
                   pathname.startsWith(accountNav.href)
                     ? "text-pine-800"
                     : "text-ink-500 hover:text-ink-900",
@@ -133,7 +133,7 @@ export function SiteHeader() {
                 type="button"
                 onClick={() => setOpen(true)}
                 aria-label="Open menu"
-                className="grid size-11 shrink-0 place-items-center border border-line-strong text-ink-800 transition-colors hover:bg-canvas-2 min-[1120px]:hidden"
+                className="grid size-11 shrink-0 place-items-center border border-line-strong text-ink-800 transition-colors hover:bg-canvas-2 min-[1200px]:hidden"
               >
                 <Menu className="size-5" />
               </button>
@@ -149,14 +149,14 @@ export function SiteHeader() {
             <motion.button
               type="button"
               aria-label="Close menu"
-              className="fixed inset-0 z-[60] bg-pine-950/45 min-[1120px]:hidden"
+              className="fixed inset-0 z-[60] bg-pine-950/45 min-[1200px]:hidden"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setOpen(false)}
             />
             <motion.aside
-              className="fixed right-0 top-0 z-[61] flex h-dvh w-[min(400px,88vw)] flex-col overflow-y-auto overscroll-contain drawer-tight border-l-[3px] border-l-accent-400 bg-[#fffdf6] pb-8 pl-6 pr-[max(1.5rem,env(safe-area-inset-right))] pt-6 sm:pl-7 min-[1120px]:hidden"
+              className="fixed right-0 top-0 z-[61] flex h-dvh w-[min(400px,88vw)] flex-col overflow-y-auto overscroll-contain drawer-tight border-l-[3px] border-l-accent-400 bg-[#fffdf6] pb-8 pl-6 pr-[max(1.5rem,env(safe-area-inset-right))] pt-6 sm:pl-7 min-[1200px]:hidden"
               initial={{ x: "100%" }}
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
@@ -194,6 +194,23 @@ export function SiteHeader() {
                     </Link>
                   );
                 })}
+
+                {/* The drawer has the room the desktop bar does not, so the
+                    teacher directory and the recruiting page both live here. */}
+                {[teachersNav, teachNav].map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={cn(
+                      "flex items-center justify-between border-b border-line py-4 text-lg font-semibold transition-colors",
+                      pathname.startsWith(item.href)
+                        ? "text-pine-700"
+                        : "text-ink-800 hover:text-ink-900",
+                    )}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
 
                 <Link
                   href={accountNav.href}
