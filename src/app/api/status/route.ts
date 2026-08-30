@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
+import { chatBusStatus } from "@/lib/chat/bus";
 import { dbConfigured, getDb } from "@/lib/db";
 import { isSandbox, payhereConfigured } from "@/lib/payhere";
 import {
@@ -69,6 +70,7 @@ export async function GET() {
   const schedulerRunning = database && process.env.DISABLE_CRON !== "1";
 
   const reachable = database ? await databaseReachable() : false;
+  const chat = chatBusStatus();
 
   return NextResponse.json({
     database: {
@@ -133,6 +135,31 @@ export async function GET() {
         : !database
           ? "No database, so there is nothing to sweep and the scheduler is not started."
           : "DISABLE_CRON is set, so this process runs no jobs. Something else has to call the cron routes.",
+    },
+    chat: {
+      /* Live delivery, not configuration: chat needs no key at all, so the only
+         question worth asking is whether THIS process is actually hearing the
+         database. `listening: false` while `subscribers` is above zero is the
+         state that matters, and it is the one a support question that starts
+         "chat is not updating for me" is really about. Every open stream still
+         falls back to a ten second poll, so it degrades rather than breaks.
+         `connects` above one is not a fault, it is the reconnect working: each
+         one broadcasts a resync so nothing sent during the gap is lost. */
+      listening: chat.listening,
+      subscribers: chat.subscribers,
+      connects: chat.connects,
+      connectedAt: chat.connectedAt,
+      /* Payloads this build could not parse. Non-zero during a rolling deploy,
+         when an older process is briefly notifying on the same channel, and a
+         sign of something worth reading otherwise. */
+      dropped: chat.dropped,
+      effect: !database
+        ? "No database, so there is no LISTEN connection and nothing to deliver."
+        : chat.listening
+          ? "Messages appear live. Every open conversation is fed by this process's Postgres listener."
+          : chat.subscribers > 0
+            ? "The listener is not connected, so open conversations are falling back to a ten second poll. Messages still arrive, a few seconds late."
+            : "Nobody is reading a conversation on this process yet. The listener opens with the first one.",
     },
   });
 }

@@ -2,11 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, ShieldCheck, SlidersHorizontal, Video } from "lucide-react";
+import {
+  Flag,
+  LayoutDashboard,
+  MessagesSquare,
+  ShieldCheck,
+  SlidersHorizontal,
+  Video,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * The four places an admin actually goes.
+ * The six places an admin actually goes.
  *
  * Styled to match the site header rather than inventing a second nav
  * language: same weight, same pine active colour, same lemon underline. An
@@ -22,6 +29,10 @@ const LINKS = [
      reasonably expect sign-ins, not video calls. The route keeps the schema's
      own word; the label uses the reader's. */
   { href: "/admin/sessions", label: "Lessons", icon: Video },
+  /* The two safety screens sit next to each other and before the pricing one,
+     because a report has a 48 hour clock on it and a price limit does not. */
+  { href: "/admin/reports", label: "Reports", icon: Flag },
+  { href: "/admin/conversations", label: "Conversations", icon: MessagesSquare },
   { href: "/admin/guardrails", label: "Price limits", icon: SlidersHorizontal },
 ];
 

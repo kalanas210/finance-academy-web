@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 
 import { audit } from "@/lib/audit";
 import { fulfilPayment, recordRefund } from "@/lib/booking/fulfil";
+import { fulfilOfferPayment, offerHoldsFor } from "@/lib/booking/offer-fulfil";
 import { sendBookingNotifications } from "@/lib/email";
 import type { Currency } from "@/lib/regions";
 import { stripeWebhookConfigured, verifyStripeEvent } from "@/lib/stripe";
@@ -85,7 +86,7 @@ async function handlePaymentIntentSucceeded(
     return;
   }
 
-  const result = await fulfilPayment({
+  const fulfilInput = {
     provider: "stripe",
     /* The PaymentIntent id, which is stable across every delivery and retry of
        this event, so the unique index on (provider, provider_payment_id) makes
@@ -97,7 +98,66 @@ async function handlePaymentIntentSucceeded(
     currency,
     paidAt: eventTime(event),
     rawPayload: event,
-  });
+  } as const;
+
+  /*
+   * A custom plan is one charge and several lessons.
+   *
+   * `offerHoldsFor` is one indexed read on the reference Stripe echoed back. It
+   * answers null for every ordinary single-lesson checkout, which is what this
+   * route has always handled, so that path is unchanged below. When it answers a
+   * group, `fulfilOfferPayment` calls the SAME `fulfilPayment` once per session,
+   * so every booking, lesson session, ledger row and Whereby room is created by
+   * the one writer S4 established.
+   */
+  const plan = await offerHoldsFor(reference);
+
+  if (plan) {
+    const offer = await fulfilOfferPayment(fulfilInput);
+
+    /* One per booking that was actually created, scheduled rather than awaited
+       for the reason the single-lesson path defers its email: Stripe retries a
+       webhook it does not hear back from quickly. */
+    for (const booking of offer.notifications) {
+      after(() => sendBookingNotifications({ kind: "created", booking }));
+    }
+
+    await audit({
+      actorId: null,
+      action: offer.created > 0 ? "payment.fulfilled" : "payment.rejected",
+      entityType: "offer",
+      entityId: offer.offerId,
+      detail: {
+        reference,
+        provider: "stripe",
+        providerPaymentId: intent.id,
+        amountMinor: intent.amount_received,
+        currency,
+        eventId: event.id,
+        created: offer.created,
+        alreadyFulfilled: offer.alreadyFulfilled,
+        rejected: offer.rejected,
+        /* A session whose hold was taken over before the payment landed has no
+           reference left to write a `payments` row against, so it never reaches
+           the refund queue. This is the only record that it happened. */
+        missing: offer.missing,
+      },
+      request: "none",
+    });
+
+    /* Terminal for the sessions that failed: the money moved, those references
+       have a payment row and no booking, and they need refunding by hand. A 200
+       still goes back, because a retry cannot make a taken slot free. */
+    if (offer.rejected.length > 0 || offer.missing > 0) {
+      console.error(
+        `[stripe] ${offer.rejected.length} rejected and ${offer.missing} missing sessions of ` +
+          `plan ${offer.offerId}. Payment ${intent.id} is partly unspent and needs refunding.`,
+      );
+    }
+    return;
+  }
+
+  const result = await fulfilPayment(fulfilInput);
 
   if (result.status === "created") {
     /* Scheduled rather than awaited: Stripe retries a webhook it does not hear

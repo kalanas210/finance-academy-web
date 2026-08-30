@@ -1,4 +1,4 @@
-@AGENTS.md
+﻿@AGENTS.md
 
 # Lemon Learning
 
@@ -540,6 +540,255 @@ Four things S5 leaves for the client:
   telling somebody at 09:50 about a lesson at 10:00 and calling it a day's
   notice. One constant to widen if the client would rather have it late than not
   at all.
+
+## What S6 built, and what it constrains
+
+- **`ensureConversation` in `src/lib/chat/access.ts` is the only code in the repo
+  that inserts a `conversations` row**, and it derives the relationship itself
+  rather than believing a form field. The student comes from the session and the
+  teacher profile from the route; the function then finds the non-cancelled
+  booking, or checks that the named custom request really belongs to that pair,
+  and refuses `no_relationship` when neither holds. **A teacher can therefore
+  never open a conversation**, because it takes the student from the caller and a
+  teacher calling it would be opening a thread with themselves as the student.
+  That is the "no cold DMs to children" rule written as code rather than as
+  policy, and it is why no screen anywhere lets a teacher search for a student.
+  One thread per `(student, teacher)` pair whatever opened it, serialised by
+  `pg_advisory_xact_lock` rather than a unique index, the same device
+  `src/lib/lessons/attendance.ts` uses.
+- **A teacher who is taken down loses chat, in the same breath as the lesson
+  room.** The only takedown this product has is moving an approved application to
+  `rejected`, which sets `teacher_profiles.status`, clears `is_live` and
+  `user.is_teacher`, and does not suspend the account, so `user.status` stays
+  `active` and the consent gate waves them through. `participationFor` therefore
+  carries the profile's status and `teacherTakenDown()` in
+  `src/lib/chat/access.ts` is asked at all three doors: `sendMessage` refuses,
+  `threadForViewer` answers null so `/api/chat/conversations/<id>` is a 404, and
+  `conversationIdsForViewer` drops those threads so the stream carries nothing
+  about them. The portal redirect is not the lock: **every export of a
+  `"use server"` module is a network endpoint whether or not the page offering
+  the button still renders**, and a replayed action id is exactly how an adult we
+  have removed would otherwise reach a child.
+- **A blocked message is stored and never delivered, and six things must not
+  happen.** `src/lib/content-filter.ts` screens every message for phone numbers,
+  email addresses and off-platform links or handles. On a hit the row is written
+  with `blocked = true` and the matches in `filter_matches`, and from then on:
+  the recipient never sees it (`threadForViewer` filters `blocked && !mine`), it
+  sends no email (`sendMessage` skips `notifyNewMessage` entirely, so no throttle
+  stamp is spent either), it moves no unread badge (the unread predicate carries
+  `blocked = false`), it does not bump `last_message_at`, it emits no live event
+  (`notifyMessage` is called only on the unblocked branch and is documented never
+  to be called otherwise), and it never appears in a preview. Each of those has
+  exactly one enforcement point and they are named in the comments. The sender is
+  told; nobody else learns anything happened. **The filter under-blocks on
+  purpose** and "call me on the number my mum gave you" is not caught: it is a
+  speed bump against the easy case, and the report queue covers the rest.
+- **The SSE stream is participant-scoped, and that is the whole security
+  boundary.** `src/lib/chat/bus.ts` hands EVERY event in the process to every
+  subscriber and does no filtering at all, deliberately: who may see a
+  conversation is one question with one answer and it lives in
+  `src/app/api/chat/stream/route.ts`, beside the session it reads. The route
+  filters against `conversationIdsForViewer` and re-resolves that set every
+  thirty seconds, because a conversation created after the stream opened would
+  otherwise be invisible until a reload. **A stream any signed-in user can read
+  is a critical defect**, so a bus that half-filtered would be a second, weaker
+  copy of the rule and the weaker copy is the one that eventually gets it wrong.
+- **A read marker is the newest message the reader could see, never `now()`.**
+  Postgres's `now()` is TRANSACTION start and `messages.created_at` defaults to
+  `now()` too, so a message whose transaction began at T0 and committed at T0+4ms
+  carries `created_at = T0`. A marker stamped `now()` at T0+2ms is already past
+  it, and the unread predicate (`created_at > marker`) would count that message
+  as read for good: no badge, no email, nothing, for a message that had not been
+  written when the reader marked the thread. `clock_timestamp()` makes it worse
+  by moving the marker later still. So `markConversationRead` writes
+  `max(created_at)` over the delivered messages it can actually see; a concurrent
+  uncommitted insert is invisible to that snapshot and therefore stays unread,
+  which is the whole point.
+- **Two client-side conventions S6 established, both of which look like polish
+  and are not.** React commits a real `form.reset()` when a `<form action>`
+  settles, INCLUDING when the action refused. For a controlled `<input>` that is
+  harmless because React also writes the value attribute; for a controlled
+  `<select>` it is not, and the choice silently reverts to the first option. That
+  is why `Select` in `src/components/booking/fields.tsx` re-asserts a controlled
+  value after every commit, and why every form that can be refused holds its
+  fields in state: the refusal a student meets most often is the content filter,
+  and its message asks them to edit text an uncontrolled form has just deleted.
+  And `Notice` takes an optional `role`: a box that APPEARS after a submit must
+  be announced, `alert` where believing it worked would be wrong (a soft-blocked
+  message is the only place on this platform where a message is accepted and not
+  delivered) and `status` for a confirmation. `FormNotice` in
+  `src/components/auth/auth-card.tsx` wrote that rule down first.
+- **Pass the transaction to every `notify*` call.** Postgres holds a NOTIFY until
+  COMMIT and discards it on rollback, which is the entire correctness argument:
+  called with the `tx` that wrote the row, a subscriber can never be told about a
+  message that has not committed or one that never will. Called with the pooled
+  handle, both become possible. Every helper in `src/lib/chat/notify.ts` takes
+  `DbOrTx` and never reaches for `requireDb()`, precisely so forgetting is a
+  missing argument rather than a race that shows up once a month.
+- **The chat LISTEN bridge has no `DISABLE_` flag and must never grow one.** It
+  starts from `src/instrumentation.ts` beside the cron scheduler and is guarded
+  the opposite way. Several processes each running a cron job is a race, which is
+  what `DISABLE_CRON` exists for; several processes each holding a listener is
+  the entire reason LISTEN/NOTIFY was chosen, because it is what lets a stream on
+  worker B see a message written by worker A. There is also no `/api/cron/` twin
+  for it, for the same reason. `startChatBridge()` does not await the connect, so
+  it cannot delay boot, and `subscribeChat` still starts the listener lazily if
+  the database was not up at boot. Every reconnect broadcasts a `resync`, because
+  LISTEN/NOTIFY has no replay and a three second blip would otherwise drop a
+  message silently.
+- **`fulfilPayment` is still the only writer of a booking, a lesson session, a
+  ledger entry or a payment.** S6 added an ORCHESTRATOR, not a fifth writer:
+  `fulfilOfferPayment` in `src/lib/booking/offer-fulfil.ts` calls it once per
+  session of an accepted plan, so every booking still gets its own transaction
+  with the payments insert first, its own amount check against a frozen hold, and
+  S5's post-commit room hook. Two things make it safe and neither is optional.
+  Each call gets a DERIVED `providerPaymentId` of `` `${providerPaymentId}:${reference}` ``,
+  deterministic so a replayed webhook recomputes the same N ids and comes back
+  `already_fulfilled` N times; reusing the raw provider id would return
+  `already_fulfilled` for calls 2..N and silently create exactly one booking out
+  of five. And the capture is compared BEFORE anything is created against
+  **`offers.total_minor`, never against the sum of the holds that are still
+  there.** That distinction is load bearing: a hold whose slot lapsed and was
+  taken over is rewritten in place and leaves the group, so summing what survives
+  would turn a fully paid five session plan into an `amount_mismatch` and book
+  nothing at all, throwing away the four sessions still legitimately the
+  student's. A capture that genuinely does not match the plan's own total still
+  refuses everything, through `fulfilPayment` once so it lands in the existing
+  refund queue rather than being discarded.
+  **Two consequences worth knowing before reconciling a statement.** One real
+  charge is now N `payments` rows whose amounts sum to it:
+  `select * from payments where status = 'paid' and booking_id is null` still
+  works unchanged, reconciling one Stripe charge means matching a
+  `providerPaymentId` prefix, and `payments.order_id` holds the per-booking
+  reference. And a session whose hold was taken over has no reference left to
+  write a `payments` row against, so it never reaches that refund queue at all;
+  it is counted as `missing` on the result, shouted about in the log, and named
+  in the `offer.accepted` audit row, which is the only record it happened.
+- **`booking_holds.offer_id` is the only new column S6 added, and it is load
+  bearing.** A provider echoes back exactly one reference; an accepted five
+  session plan is five holds and five references. This foreign key is what gets a
+  payment handler from the one to the other N-1. It deliberately is not a
+  provider custom field: PayHere's `md5sig` covers only `merchant_id`,
+  `order_id`, `payhere_amount`, `payhere_currency`, `status_code` and the secret,
+  so such a field is unsigned, and letting an unsigned value choose which
+  bookings to create would be a hole. `MAX_LIVE_HOLDS_PER_STUDENT` now counts
+  CHECKOUTS rather than rows, grouping by `offer_id ?? id`, because one accepted
+  offer is one act of reserving a calendar however many sessions it carries; the
+  real guard on a huge plan is `MAX_OFFER_SESSIONS = 12` in
+  `src/lib/chat/offers.ts`. **`takeHold`'s reuse branch still leaves `offer_id`
+  and the amount alone**, exactly as it leaves the currency and the provider
+  alone, because rewriting them would repoint an in-flight PaymentIntent at a
+  different figure. **Both checkouts therefore refuse the crossed case before any
+  money moves and neither tries to repair the row**: `startOfferCheckout` refuses
+  when a reused hold is not one of its own sessions, and `startCheckout` refuses
+  when the row it got back carries an `offer_id` at all. Without that second
+  half, an ordinary single-lesson checkout on one of a plan's instants would
+  charge the plan's per-session share and then be routed down the plan path by
+  the webhook, and on a keyless install the simulated confirm would book the
+  whole plan for the price of one lesson.
+- **An offer becomes `accepted` in the payment handler, never on the accept
+  click.** Accepting reserves N slots and starts one provider intent; a student
+  who walks away leaves holds that lapse in fifteen minutes and an offer that is
+  still `sent`, which is correct, because nothing was bought. Only one offer per
+  conversation may be `sent`, and sending a new one withdraws the previous one in
+  the same transaction. **Money that moved wins over a state something else set
+  while it was moving**, and that takes two halves. `withdrawOffer`,
+  `declineOffer` and the expiry sweep all refuse (or skip) an offer with a live
+  `booking_holds` row against it, so a teacher cannot take a plan back from under
+  a student on a card form. And `markOfferAccepted` is guarded on "not already
+  accepted" rather than on "still sent", because `claimHold` deliberately still
+  honours a hold that lapsed and was never taken over: a student finishing a slow
+  bank redirect twenty minutes later must not end up with the lessons booked, in
+  both calendars, under a card in the thread that reads "Expired". **Currency is frozen and never converted**: an offer is
+  priced from `custom_requests.budget_currency`, which is stamped from the
+  student's active region even when they give no budget amount, and a student who
+  has since moved region is refused by name rather than given an exchange rate
+  this codebase deliberately does not have. `offerCurrencyFor` and
+  `offerComposerContext` are the single definitions; the teacher thread page
+  reads them rather than deriving a second answer.
+- **Reports are stamped, audited, and never advanced by a machine.** The HDCA
+  states in `src/lib/reports.ts` run `received` -> `author_notified` ->
+  `awaiting_response` -> `takedown` / `kept` / `dismissed`, every transition
+  checked against `REPORT_TRANSITIONS` on the server, and written to `audit_log`
+  with the admin's own ip. The UPDATE is guarded on the state that was READ and
+  **its result is inspected**, which is the only reason the guard is worth
+  anything: two admins deciding at once produce one transition and the loser is
+  refused, rather than falling through to take the content down, email a child
+  and write an audit row for a decision nobody made. Every side effect of a
+  transition sits inside that conditional. **A terminal state is terminal**: a
+  safeguarding record that can be walked backwards is not a record. There is no
+  cron sweep and nothing takes content down at hour 48; a deadline passing makes
+  the report shout and a person decides. A takedown of a message reuses
+  `blocked = true` wholesale rather than inventing a second kind of hidden, and
+  emits the one event that makes a thread shorter (`removed`), so a message an
+  admin has just taken down leaves an already-open tab instead of sitting there.
+- **`fileReport` resolves `target_user_id` itself** from the message's sender,
+  the lesson's teacher or the profile's user, so a crafted request cannot hang a
+  report on somebody who had nothing to do with it, and it re-checks that the
+  reporter could actually see the thing they are reporting. It deduplicates on
+  (reporter, target, still-open), so a double click files once. A suspended
+  account may still file a report.
+- **An admin may read every conversation and may write in none.** `sendMessage`
+  refuses an admin `not_a_participant`, and `markConversationRead` is a silent
+  no-op for one: reading is not participating and must not move a marker a court
+  might later ask about. `adminConversation` passes a sentinel observer rather
+  than the real admin id, because `participationFor` tests roles in order of
+  closeness and an admin who is also the student in a thread would otherwise read
+  as that participant and have the other side's held-back messages hidden from
+  the oversight screen. Every admin opening a conversation writes a
+  `conversation.viewed` audit row, and `/privacy` says so on a public page, so
+  that promise has to stay true **on every path that serves an admin a thread,
+  not only the oversight page**. `auditConversationView` in
+  `src/lib/chat/admin-queries.ts` is that one write, and it has two callers:
+  `/admin/conversations/<id>`, and `GET /api/chat/conversations/<id>`, which
+  hands `getCurrentUser()` straight to `threadForViewer` and therefore returns a
+  complete thread with every held-back body in it to any admin who asks. That is
+  a plain GET with no page in front of it. The two participant PAGES send an
+  admin to the oversight screen instead of rendering the student's or teacher's
+  copy at them, so a `conversation.viewed` row is the only way an admin sees a
+  thread they are not in.
+- **New audit actions:** `offer.sent`, `offer.withdrawn`, `offer.declined`,
+  `offer.expired`, `offer.accepted`, `report.received`, `report.author_notified`,
+  `report.author_responded`, `report.takedown`, `report.kept`,
+  `report.dismissed`, `conversation.viewed`. Everything an admin or a reporter
+  does keeps the default request scope so their ip lands on the row; the two
+  paths with no request scope of ours, the offer expiry sweep and
+  `fulfilOfferPayment`, pass `request: "none"`, because `audit()` reads
+  `headers()` by default and swallows the throw, so the default silently costs
+  the row. S5 learned this and every such path now says it out loud.
+
+Four things S6 leaves for the client:
+
+- **`/privacy` is a stopgap and says so on its own face.** It carries only the
+  two disclosures this build actually makes: administrators can read
+  conversations and every open is logged, and messages are screened for contact
+  details and off-platform links with blocked ones visible to admins. It invents
+  no retention periods, no lawful bases, no sub-processor list and no rights
+  language, because policy documents are a lawyer item. It needs replacing before
+  launch, and replacing rather than extending. It also now states publicly that
+  lessons are recorded and kept 30 days, which is true of S5 as built, so
+  `RECORDING_RETENTION_DAYS` and that page have to change together.
+- **Nobody is watching `/admin/reports` yet.** The 48 hour notify promise is a
+  promise about a human and the queue emails nobody when a report arrives. The
+  client has to decide who opens it and how often before the first one lands.
+  Wiring an alert to `ADMIN_ALERT_EMAIL` is small if they would rather be pushed
+  than pull.
+- **A teacher can only send a plan on a thread that carries a custom request.**
+  `canOffer` is `view.customRequest !== null`, not `source === "custom_request"`.
+  The two look the same and are not: `source` records what FIRST opened the
+  thread and is never rewritten, so a student who booked a lesson and later asked
+  for a custom plan has a conversation reading `source = "booking"` with a real
+  request attached, which is the ordinary sequence for any returning student.
+  Reading `source` left that teacher looking at the whole brief with no way to
+  answer it. Everything underneath already supports a plan on a plain booking
+  thread too (`offerCurrencyFor` falls back to the newest booking's currency), so
+  opening it up further is one condition, but that is a product decision rather
+  than a code one.
+- **Nothing rate limits how many reports one account can file**, and nothing
+  bounds how many conversations a student can open. Both are bounded in practice
+  by needing a booking or a custom request first, and `fileReport` refuses a
+  duplicate while the previous one is open. If either becomes a problem it is a
+  counter, not a redesign.
 
 ## Local development
 

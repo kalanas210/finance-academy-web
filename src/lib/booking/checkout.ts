@@ -157,15 +157,20 @@ export function simulatedReason(region: RegionId): string {
  * PaymentIntent the browser has no way to confirm. Finding that out after the
  * hold exists would block a teacher's slot for fifteen minutes for nothing, so
  * the check runs first and the student sees a plain refusal instead.
+ *
+ * Exported for S6. Accepting a custom offer reserves several slots against one
+ * payment and cannot reuse `startCheckout`, whose money comes from a gig price
+ * rather than from a teacher-set total, but it must ask the environment exactly
+ * the same questions in exactly the same order. Two copies of this would drift.
  */
-type CheckoutPlan =
+export type CheckoutPlan =
   | { ok: true; provider: "stripe"; publishableKey: string }
   | { ok: true; provider: "payhere"; merchantId: string }
   | { ok: true; provider: "simulated" }
   | { ok: true; provider: "manual" }
   | { ok: false; message: string };
 
-function planFor(provider: CheckoutProvider): CheckoutPlan {
+export function planFor(provider: CheckoutProvider): CheckoutPlan {
   switch (provider) {
     case "stripe": {
       const publishableKey = stripePublishableKey();
@@ -238,8 +243,13 @@ function findSlot(groups: Iterable<Slot[]>, startISO: string): Slot | null {
  * booking already sits on it, `takeHold` refuses and the reader is told the
  * time was taken, which is both true and the same answer they would have got
  * from a grid that was already a few seconds stale by the time they read it.
+ *
+ * Exported for S6, which asks the narrower question twice more: when a teacher
+ * drafts an offer's proposed times, and again for every one of those times when
+ * the student accepts. It takes a duration rather than a gig on purpose, so an
+ * offer whose sessions are longer than the gig's own can still be checked.
  */
-async function offeredSlot(input: {
+export async function offeredSlot(input: {
   teacherProfileId: string;
   studentTimezone: string;
   durationMinutes: number;
@@ -270,7 +280,7 @@ async function offeredSlot(input: {
 }
 
 /** "Jayanath Perera" -> ["Jayanath", "Perera"]. PayHere insists on both. */
-function splitName(name: string): { firstName: string; lastName: string } {
+export function splitName(name: string): { firstName: string; lastName: string } {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return { firstName: "Student", lastName: "-" };
   if (parts.length === 1) return { firstName: parts[0], lastName: "-" };
@@ -451,6 +461,32 @@ export async function startCheckout(input: StartCheckoutInput): Promise<StartChe
   }
 
   const hold = held.hold;
+
+  /*
+   * The row that came back must not belong to a custom plan.
+   *
+   * `takeHold` reuses this student's own live pending hold on the same slot and
+   * gig, and reuse deliberately leaves the amount, the currency, the provider and
+   * the offer id alone: they were frozen when the student was first quoted, and
+   * rewriting them would silently repoint an in-flight PaymentIntent at a
+   * different figure. Right for an ordinary checkout, wrong here: the row handed
+   * back may be one session of a plan the student has already accepted, carrying
+   * a per-session share rather than the gig price. Charging that share would send
+   * the capture down `fulfilOfferPayment`, where it fails the plan's own total
+   * and books nothing at all; on a keyless install the simulated confirm goes the
+   * other way and books the WHOLE plan for the price of one lesson.
+   *
+   * `startOfferCheckout` already refuses the mirror image of this (a plan accept
+   * that gets an ordinary hold back). This is the other direction, and both
+   * refuse before any money moves rather than trying to fix the row.
+   */
+  if (hold.offerId) {
+    return refuse(
+      "slot_taken",
+      "You already have that time held as part of a custom plan. Please finish or leave that checkout, then book this lesson on its own.",
+      409,
+    );
+  }
 
   /*
    * From here on the HOLD is the source of truth, not the values computed

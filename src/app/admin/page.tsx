@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BadgeCheck, CalendarClock, Inbox, Sparkles } from "lucide-react";
+import { BadgeCheck, CalendarClock, Flag, Inbox, Sparkles } from "lucide-react";
 import { Empty, Panel, Pill } from "@/components/ui/panel";
 import { Reveal } from "@/components/ui/reveal";
+import { reportCounts } from "@/lib/chat/admin-queries";
 import { requireAdmin } from "@/lib/session";
 import { adminCounts, expiringDocuments } from "@/lib/teacher-queries";
 import { documentSpec } from "@/lib/teachers";
@@ -22,7 +23,11 @@ const COLUMNS = "sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_170px_120px]";
 export default async function AdminDashboardPage() {
   await requireAdmin("/admin");
 
-  const [counts, expiring] = await Promise.all([adminCounts(), expiringDocuments(90)]);
+  const [counts, expiring, reports] = await Promise.all([
+    adminCounts(),
+    expiringDocuments(90),
+    reportCounts(),
+  ]);
 
   /* Read once, here, rather than inside the map: "today" has to mean the same
      day for every row, and the React Compiler will not have a new Date() in
@@ -68,13 +73,32 @@ export default async function AdminDashboardPage() {
       label: "Documents expiring",
       copy: "Safety checks lapsing within 90 days, or already lapsed.",
     },
+    {
+      /* Straight to the overdue view when there is one, because that is what
+         the sentence below is about and an admin clicking a number should land
+         on the rows it counted. */
+      href: reports.overdue > 0 ? "/admin/reports?overdue=1" : "/admin/reports",
+      icon: Flag,
+      value: reports.open,
+      label: "Reports waiting",
+      /* The overdue number is folded into the sentence rather than given its
+         own tile. A report past its deadline is not a fifth kind of work, it is
+         the same work having gone unattended, and the queue itself calls it
+         out at the top of the screen. */
+      copy:
+        reports.overdue > 0
+          ? `${reports.overdue} of them past a deadline we set ourselves.`
+          : "Messages, lessons and profiles somebody has complained about.",
+    },
   ];
 
   return (
     <>
       <h2 className="text-[1.375rem] sm:text-[1.5rem]">What is waiting on you</h2>
 
-      <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Five tiles now that reports have landed, so the row steps 2 / 3 / 5
+          rather than leaving a lone card stranded under a row of four. */}
+      <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {stats.map((stat, i) => (
           <Reveal key={stat.label} delay={i * 0.06} className="h-full">
             <Link

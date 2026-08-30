@@ -29,6 +29,13 @@
       "when": 1787835829030,
       "tag": "0003_soft_scarecrow",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1788077492469,
+      "tag": "0004_awesome_nekra",
+      "breakpoints": true
     }
   ]
 }

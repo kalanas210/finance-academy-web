@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 import { cn } from "@/lib/utils";
 import type { ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import type { InputHTMLAttributes } from "react";
@@ -101,15 +103,45 @@ export function TextArea({
   );
 }
 
+/**
+ * A select that survives a Server Action.
+ *
+ * When a `<form action={fn}>` settles, React commits a real `form.reset()` on
+ * the DOM node (`recursivelyResetForms` in react-dom). For a controlled
+ * `<input>` or `<textarea>` that is harmless, because React writes the value to
+ * the `value` ATTRIBUTE as well as the property, so the reset restores exactly
+ * what was there. React does no equivalent for `<select>`: nothing puts
+ * `selected` on the options, so a reset drops the choice back to the first
+ * option, and because the `value` prop has not changed React sees nothing to
+ * write and leaves it there.
+ *
+ * That asymmetry is invisible until an action REFUSES, which is the moment it
+ * matters. On the custom-plan form it quietly forgets "2 sessions a week"; on
+ * the offer composer it quietly switches the plan to whichever lesson sorts
+ * first, and the teacher's next submit prices a different one. So a controlled
+ * select re-asserts itself after every commit. An uncontrolled one (no `value`)
+ * is left entirely alone, because for that one a reset is the correct behaviour.
+ */
 export function Select({
   error,
   className,
   children,
   ...props
 }: SelectHTMLAttributes<HTMLSelectElement> & { error?: string }) {
+  const node = useRef<HTMLSelectElement>(null);
+  const value = props.value;
+
+  useEffect(() => {
+    const el = node.current;
+    if (!el || value === undefined) return;
+    const next = String(value);
+    if (el.value !== next) el.value = next;
+  });
+
   return (
     <div className="relative">
       <select
+        ref={node}
         className={cn(control, "h-12 appearance-none pr-10", tone(error), className)}
         aria-invalid={error ? true : undefined}
         {...props}

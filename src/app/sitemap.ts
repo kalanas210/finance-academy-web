@@ -17,6 +17,10 @@ const routes = [
   "/contact",
   "/teach",
   "/teachers",
+  /* /privacy is public and meant to be found. It carries the two disclosures
+     the chat build makes about reading and screening messages, and a parent
+     looking for them should not have to already know the url. */
+  "/privacy",
 ];
 
 /* The regional landings are real destinations, not redirects, so they belong

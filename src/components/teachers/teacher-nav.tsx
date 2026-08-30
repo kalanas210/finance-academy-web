@@ -2,11 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, CalendarDays, Clock3, LayoutDashboard, UserRound } from "lucide-react";
+import {
+  BookOpen,
+  CalendarDays,
+  Clock3,
+  LayoutDashboard,
+  MessageSquare,
+  UserRound,
+} from "lucide-react";
+import { UnreadBadge } from "@/components/chat/unread-badge";
 import { cn } from "@/lib/utils";
 
 /**
- * The five places a teacher goes.
+ * The six places a teacher goes.
  *
  * A plain underline rather than the shared `layoutId` the site header uses:
  * two motion elements answering to the same id would hand the header's marker
@@ -14,7 +22,7 @@ import { cn } from "@/lib/utils";
  * every page under /teacher.
  *
  * The order follows the order a teacher does things: who you are, what you
- * teach, when you teach it, and who has booked you.
+ * teach, when you teach it, who has booked you, and who is talking to you.
  */
 
 const LINKS = [
@@ -23,9 +31,24 @@ const LINKS = [
   { href: "/teacher/gigs", label: "Your lessons", icon: BookOpen },
   { href: "/teacher/availability", label: "Your availability", icon: Clock3 },
   { href: "/teacher/bookings", label: "Your schedule", icon: CalendarDays },
+  { href: "/teacher/messages", label: "Messages", icon: MessageSquare },
 ] as const;
 
-export function TeacherNav({ className }: { className?: string }) {
+export function TeacherNav({
+  className,
+  unread = 0,
+}: {
+  className?: string;
+  /**
+   * Unread messages across every conversation, counted by the layout.
+   *
+   * Passed in rather than fetched here: this is a client component, and a badge
+   * that arrived after hydration would flash onto the bar a moment after the
+   * page settled. The layout already runs on every teacher route, so the count
+   * is server-rendered with the rest of the nav.
+   */
+  unread?: number;
+}) {
   const pathname = usePathname();
 
   return (
@@ -50,6 +73,7 @@ export function TeacherNav({ className }: { className?: string }) {
           >
             <Icon className="size-4" />
             {label}
+            {href === "/teacher/messages" ? <UnreadBadge count={unread} /> : null}
             {active ? (
               <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-accent-400" />
             ) : null}

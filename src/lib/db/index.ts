@@ -69,6 +69,30 @@ export function getDb() {
 }
 
 /**
+ * The raw postgres.js handle behind Drizzle, for LISTEN and nothing else.
+ *
+ * Added by S6. Drizzle has no LISTEN, because LISTEN is not a query: it is a
+ * connection that stays open and pushes rows at you. postgres.js answers that
+ * with `sql.listen(channel, handler)`, which builds its OWN single-connection
+ * sub-client (`max: 1`, no idle timeout, no lifetime recycling) and re-issues
+ * every LISTEN after a drop. Calling it on this handle therefore costs nothing
+ * from the pool of ten, and inherits the reconnect and backoff already written
+ * and tested in the driver.
+ *
+ * Returns null when there is no DATABASE_URL, so the chat bus degrades the same
+ * way every other integration does: no live delivery, and the polling fallback
+ * carries the conversation.
+ *
+ * Nothing else may use this. Every query in the app goes through Drizzle, and a
+ * second query surface is how a schema stops being the single description of
+ * the database. `src/lib/chat/bus.ts` is the only caller.
+ */
+export function pgListenClient() {
+  if (!dbConfigured()) return null;
+  return client();
+}
+
+/**
  * The same client, but it throws instead of returning null. Use it in code
  * that has already checked `dbConfigured()` and would rather not re-narrow.
  */

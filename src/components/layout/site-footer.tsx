@@ -155,7 +155,13 @@ export function SiteFooter() {
         <div className="flex flex-col gap-4 border-t border-white/14 py-7 text-[0.75rem] text-[#7d8d80] sm:flex-row sm:items-center sm:justify-between">
           <p>Copyright © {new Date().getFullYear()} Lemon Learning.</p>
           <p className="flex items-center gap-6">
-            <Link href="/contact" className="transition-colors hover:text-white/85">
+            {/* /privacy carries the two disclosures this build actually makes:
+                that admins can read conversations, and that messages are
+                screened. It says on its own face that the full policy is with a
+                lawyer. Terms still points at /contact because no terms document
+                exists yet, and linking to a page that does not answer the
+                question is worse than linking to somebody who can. */}
+            <Link href="/privacy" className="transition-colors hover:text-white/85">
               Privacy Policy
             </Link>
             <Link href="/contact" className="transition-colors hover:text-white/85">

@@ -10,6 +10,7 @@ import {
   bookingTimeLabel,
   timezoneNote,
 } from "@/components/bookings/booking-list";
+import { ReportControl } from "@/components/chat/report-control";
 import { PageHero } from "@/components/layout/page-hero";
 import { LessonCountdown } from "@/components/lessons/lesson-countdown";
 import { LessonRoom } from "@/components/lessons/lesson-room";
@@ -366,6 +367,20 @@ export default async function LessonPage({ params }: { params: Promise<{ id: str
                   <ButtonLink href="/contact" variant="outline" size="sm" className="mt-5 w-full">
                     Contact us
                   </ButtonLink>
+
+                  {/* Reporting is a different thing from asking for help, and
+                      it goes somewhere different: a moderation queue with a 48
+                      hour clock on it rather than an inbox. It sits under this
+                      heading anyway, because this is where a person looks when
+                      something has gone wrong, and a control they cannot find
+                      is a control that does not exist. */}
+                  <div className="mt-5 border-t border-line pt-5">
+                    <p className="mb-4 text-[0.85rem] leading-relaxed text-ink-500">
+                      If something happened in this lesson that was not right, tell us and a person
+                      will look at it.
+                    </p>
+                    <ReportControl targetType="lesson" lessonSessionId={id} tone="button" />
+                  </div>
                 </Panel>
               ) : null}
             </aside>

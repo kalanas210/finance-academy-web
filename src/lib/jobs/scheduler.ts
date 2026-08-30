@@ -1,12 +1,13 @@
 import cron from "node-cron";
 import type { ScheduledTask } from "node-cron";
 
+import { expireDueOffers } from "@/lib/chat/offers";
 import { dbConfigured } from "@/lib/db";
 import { runRecordingRetention } from "@/lib/lessons/recordings";
 import { sendDueReminders } from "@/lib/lessons/reminders";
 
 /**
- * The two scheduled jobs, running inside the app process.
+ * The three scheduled jobs, running inside the app process.
  *
  * This deployment is a self-managed OVHcloud VPS behind Cloudflare, not Vercel.
  * There is no platform cron to declare in a `vercel.json`, and `next start` in
@@ -14,13 +15,20 @@ import { sendDueReminders } from "@/lib/lessons/reminders";
  * answer is a timer in that process. `src/instrumentation.ts` starts it once,
  * when the server boots.
  *
- * The same work is also reachable over HTTP at `/api/cron/reminders` and
- * `/api/cron/retention` behind a bearer token. That is not redundancy for its
- * own sake: the moment the box runs PM2 in cluster mode or more than one
- * container, every process gets its own scheduler and the jobs start racing.
- * The supported answer then is DISABLE_CRON=1 everywhere and one entry in the
- * system crontab hitting the routes. The claim-before-send rule in the reminder
- * job means even a mistake there cannot send the same email twice.
+ * The same work is also reachable over HTTP at `/api/cron/reminders`,
+ * `/api/cron/retention` and `/api/cron/offers` behind a bearer token. That is
+ * not redundancy for its own sake: the moment the box runs PM2 in cluster mode
+ * or more than one container, every process gets its own scheduler and the jobs
+ * start racing. The supported answer then is DISABLE_CRON=1 everywhere and one
+ * entry in the system crontab hitting the routes. The claim-before-send rule in
+ * the reminder job, and the "still sent?" predicate in the offer sweep, mean
+ * even a mistake there cannot send the same email twice or expire an offer
+ * twice.
+ *
+ * The chat LISTEN bridge is NOT one of these and has no twin here. It is started
+ * from the same `register()` hook and is the exact inverse case: several
+ * processes each holding a listener is correct and necessary. See
+ * `src/lib/chat/bus.ts`.
  */
 
 /* Next's dev server re-evaluates modules on hot reload, and `register` runs
@@ -80,10 +88,22 @@ export function startScheduledJobs(): void {
         timezone: "UTC",
         noOverlap: true,
       }),
+      /* Every ten minutes. An offer that expired eight minutes ago is still
+         shown as live, which is a smaller wrong than sweeping every minute for
+         a table that changes a handful of times a day. Accepting one in that
+         window is refused by `startOfferCheckout`, which reads `expiresAt`
+         itself rather than trusting the status, so the gap costs nobody money. */
+      cron.schedule("*/10 * * * *", () => void runOffers(), {
+        name: "lemon-offers",
+        timezone: "UTC",
+        noOverlap: true,
+      }),
     ];
 
     globalForCron.__lemonCronTasks = tasks;
-    console.info("[cron] reminders every 5 minutes, recording retention at 03:17 UTC.");
+    console.info(
+      "[cron] reminders every 5 minutes, offer expiry every 10, recording retention at 03:17 UTC.",
+    );
   } catch (error) {
     /* Leave the flag set. A schedule that could not be built will not build on
        the next request either, and retrying per request would log the same
@@ -111,6 +131,19 @@ async function runReminders(): Promise<void> {
     }
   } catch (error) {
     console.error("[cron] the reminder job threw:", error);
+  }
+}
+
+async function runOffers(): Promise<void> {
+  try {
+    const result = await expireDueOffers();
+    /* Silent on a quiet sweep. This runs 144 times a day and most of them find
+       nothing; a line each would bury the two that matter. */
+    if (result.expired > 0) {
+      console.info(`[cron] offers: ${result.expired} expired.`);
+    }
+  } catch (error) {
+    console.error("[cron] the offer expiry job threw:", error);
   }
 }
 

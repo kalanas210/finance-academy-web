@@ -89,13 +89,14 @@ is written to the audit log** against that admin's account. A hold flag on a
 lesson exempts its recording from the 30-day sweep, for a complaint or an
 investigation.
 
-### 5. The two scheduled jobs
+### 5. The three scheduled jobs
 
-Two jobs keep all of the above honest:
+Three jobs keep all of the above honest:
 
 | Job | When | What it does |
 | --- | --- | --- |
 | Reminders | every 5 minutes | emails each student and the teacher 24 hours and 1 hour before a lesson |
+| Offer expiry | every 10 minutes | closes custom plans whose expiry date has passed, and emails the teacher |
 | Retention | 03:17 UTC nightly | marks finished lessons, deletes recordings past 30 days, alerts on a finished lesson with no recording |
 
 **They run inside the app process and need no configuration.** This deployment is
@@ -120,14 +121,21 @@ CRON_SECRET=<that value>
 DISABLE_CRON=1
 
 # 3. in the VPS crontab (crontab -e), one machine only
-*/5 * * * * curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://<your domain>/api/cron/reminders  > /dev/null
+*/5  * * * * curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://<your domain>/api/cron/reminders  > /dev/null
+*/10 * * * * curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://<your domain>/api/cron/offers     > /dev/null
 17 3  * * * curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://<your domain>/api/cron/retention  > /dev/null
 ```
 
 `DISABLE_CRON=1` is what stops the in-process scheduler, so exactly one of the
-two arrangements is live. Without `CRON_SECRET` both routes answer `404` to
+two arrangements is live. Without `CRON_SECRET` all three routes answer `404` to
 everybody, which is the safe default: a scheduled job is not something a browser
 should be able to set off by visiting a url.
+
+**`DISABLE_CRON` does not switch off live chat, and nothing should.** The
+Postgres listener that makes messages appear instantly is started from the same
+place as these jobs and deliberately has no off switch. Several workers each
+holding a listener is not a race, it is the thing that lets a message written by
+one worker reach a browser connected to another. See Part 4.
 
 `ADMIN_ALERT_EMAIL` is where "a finished lesson has no recording" is sent. It
 falls back to `EMAIL_FROM`. That alert is a safeguarding gap rather than a bug,
@@ -232,6 +240,9 @@ Two things still need a human before go-live:
   somebody else had already taken is recorded rather than discarded, and nothing
   refunds it automatically:
   `select * from payments where status = 'paid' and booking_id is null`.
+  A custom plan can now put a *part* of one charge in that queue, when one
+  session of several lost its slot, and there is one plan case this query cannot
+  see at all. See Part 4, section 6.
 
 ---
 
@@ -359,3 +370,188 @@ Two things stay true after the move, and should be checked when it happens:
 the document bucket is private with no public read access, and the documents
 are still reached only through `/api/teacher/documents/<id>`. If a document
 ever gains a URL a browser can open directly, something has gone wrong.
+
+---
+
+## Part 4 — Chat, moderation and custom plans (no keys at all)
+
+The whole of this part works out of the box. **There is nothing to sign up for
+and no key to obtain.** Messaging runs on the same Postgres the rest of the app
+uses, live delivery comes from Postgres itself, and the content filter is code
+rather than a service. Everything below is either a thing to check once, or a
+job for a person after go-live.
+
+### 1. What is live
+
+| Feature | Where |
+| --- | --- |
+| Messages, student side | `/account/messages` |
+| Messages, teacher side | `/teacher/messages` |
+| Report queue | `/admin/reports` |
+| Read every conversation | `/admin/conversations` |
+| Request a custom plan | any public teacher profile |
+| Pay for a plan | the accept button on the plan card |
+
+A conversation can only exist when the student has **booked a lesson with that
+teacher, or sent them a request for a custom plan**. A teacher has no way to
+start one, and no search anywhere returns a student. That is the "no cold
+messages to children" rule, and it is enforced in one function on the server
+rather than by hiding a button.
+
+An account aged 13 to 15 whose parent has not approved it can browse, and cannot
+message, request a plan or accept one. It is the same check that already gates
+booking and joining a lesson.
+
+### 2. Live delivery, and what "no key" actually rests on
+
+Messages appear without a refresh. The browser holds one long-lived connection
+to `/api/chat/stream`, and the server pushes an "ask again" nudge down it the
+moment a message commits. That nudge travels through Postgres itself
+(`LISTEN` and `NOTIFY`), so it works across several app processes with nothing
+else installed.
+
+Two consequences worth knowing before a deploy:
+
+- **The connection has to survive Cloudflare.** The response is an event stream
+  and sends a heartbeat every 25 seconds, and it sets `X-Accel-Buffering: no` so
+  a proxy does not hold the bytes back. If chat updates only on a refresh in
+  production but works locally, a proxy is buffering the response, and that
+  header plus the heartbeat is where to look.
+- **It degrades rather than breaks.** If the stream cannot open at all, every
+  open conversation quietly falls back to asking the server every ten seconds.
+  Messages still arrive, a few seconds late, and nobody sees an error.
+
+`GET /api/status` now has a `chat` block reporting exactly this: whether this
+process is connected, how many conversations are open on it, and how many times
+it has reconnected. Reconnects above zero are not a fault, they are the recovery
+working.
+
+### 3. The content filter, and what a soft block does
+
+Every message is screened for **phone numbers, email addresses, and links or
+handles for WhatsApp, Telegram, Discord, Skype, Zoom and Meet**. A message
+containing one is **stored and never delivered**:
+
+- the recipient never sees it and is never told it existed;
+- it sends no email and moves no unread badge;
+- the sender is told, in plain words, that contact details stay on the platform;
+- an administrator can see it, marked as held back, with what matched.
+
+**The tradeoff is deliberate and the client should know it.** The filter is
+tuned to under-block rather than over-block. A student writing "call me on the
+number my mum gave you" is not caught, because nothing in it is a number. The
+filter is a speed bump against the easy case, not a wall, and the report queue
+and the conversation viewer are what cover the rest.
+
+The same screening runs on a custom plan request, where it **refuses** rather
+than soft-blocks: a teacher reads that text as a brief rather than as a message,
+so silently hiding it would leave a request nobody could answer.
+
+### 4. The report queue, and the 48 hour clock
+
+A report control sits on every message and on every lesson page. A report goes
+to `/admin/reports` and moves through the workflow the brief names:
+
+```
+received  ->  author notified (within 48h)  ->  48h to respond  ->  taken down / kept / dismissed
+```
+
+Every transition is stamped, written to the audit log with the admin's own
+identity, and shown in **UTC with the letters spelled out** so a review five
+months later cannot read a deadline in the wrong zone. The person being reported
+also sees a notice on their own account page, not only in an email, because an
+email that goes astray would otherwise mean their content came down while they
+believed nobody ever asked them.
+
+**Nothing advances a report on its own.** There is no sweep that takes content
+down at hour 48. A deadline passing makes the report shout on the queue and a
+person decides. That is a choice, not an omission: taking a child's content down
+automatically, on a timer, is not a decision a machine should make.
+
+Two things a person has to do after go-live:
+
+- **Someone has to watch `/admin/reports`.** The 48 hour promise is a promise
+  about a human, and the queue does not email anybody when a report arrives.
+  Decide who opens it and how often, before the first one lands.
+- **A terminal report cannot be reopened.** Taken down, kept and dismissed are
+  final by design, because a safeguarding record that can be walked backwards is
+  not a record. An admin who changes their mind files a fresh note.
+
+### 5. Reading conversations, and what that obliges
+
+Administrators can search and read every conversation at `/admin/conversations`,
+including messages the filter held back. **Every time an administrator opens
+one, an audit row is written** naming them, exactly as playing a recording does.
+
+`/privacy` states both of these facts in plain words, and the site footer links
+to it. That page is **deliberately a stopgap and says so on its face**: it
+carries only the two disclosures this build actually makes and invents no
+retention periods, no lawful bases and no rights language. It needs replacing
+with a real policy from a lawyer before launch, and it should be replaced rather
+than extended.
+
+### 6. Custom plans and money
+
+A teacher answers a request with a plan: a number of sessions, a duration, the
+concrete date and times, a total, and an expiry. Accepting it goes through **the
+same checkout as any other lesson**, and the same webhook creates the bookings.
+
+Three things about the money are worth knowing:
+
+- **One charge, several lessons.** A five-session plan is one payment and five
+  bookings, and each booking gets its own lesson room. In Stripe it is a single
+  charge; in this platform it is five `payments` rows whose amounts add up to
+  it. Reconciling a statement means matching the Stripe payment id as a
+  **prefix**, and each row's order id names its own lesson.
+- **Currency is never converted.** A plan is priced in the currency the student
+  was browsing in when they asked, and it is frozen there. A student who has
+  since moved region is told so by name and asked to switch back or get a fresh
+  plan, rather than being quietly given an exchange rate this platform does not
+  have.
+- **The refund queue matters more now, and it does not catch everything.** If one
+  session of a plan was refused at fulfilment, the other sessions are booked and
+  that one is recorded as a payment with no lesson, so it appears in the same
+  query as every other orphaned payment:
+  `select * from payments where status = 'paid' and booking_id is null`.
+  Nothing refunds it automatically.
+
+  There is one case that query cannot show you. If a session's slot lapsed and
+  another student took it over while the payment was in flight, that hold is
+  rewritten in place: its reference and its share no longer exist, so no
+  `payments` row is ever written for it and there is nothing for the query to
+  return. The plan's other sessions are still booked, deliberately, because the
+  student paid for them and wants them. The missing one is counted as `missing`
+  on the fulfilment result, shouted about in the server log, and named in the
+  `offer.accepted` audit row. To find them:
+
+  ```sql
+  select entity_id, created_at, detail
+    from audit_log
+   where action = 'offer.accepted'
+     and (detail ->> 'missing')::int > 0
+   order by created_at desc;
+  ```
+
+  This should be rare (it needs a slow redirect past the fifteen minute hold AND
+  somebody else taking that exact slot in the gap), but it is money owed and it
+  will not surface on its own.
+
+### 7. Testing it locally
+
+No keys needed for any of this.
+
+1. `docker compose up -d`, `npm run db:migrate`, `npm run dev`.
+2. Sign in as a student, book a lesson (the simulated checkout is fine), then
+   open `/account/messages`. The conversation is there.
+3. Send a message with a phone number in it. It stays on your screen marked as
+   held back, and it never reaches the teacher's side.
+4. Open two browsers, one on each side, and send a message. It appears without a
+   refresh.
+5. From a teacher profile, use "Request a custom plan". Answer it from
+   `/teacher/messages` with a plan, then accept and confirm it as the student.
+   Check `/account/bookings`: there is one booking per session, each with its own
+   lesson page.
+
+With no `RESEND_API_KEY`, every email in this part prints to the terminal
+instead of being sent, and reports itself as sent. That is the same keyless
+behaviour as the rest of the app.

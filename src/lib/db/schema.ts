@@ -792,6 +792,23 @@ export const bookingHolds = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
 
+    /* Set only when this hold is one session of an accepted custom offer (S6).
+       Null for every ordinary single-lesson checkout.
+
+       It is what gets a payment handler from the ONE reference a provider echoes
+       back to the other N-1 sessions of the same plan. Nothing else can: an
+       accepted offer of five sessions is five holds and five references, and
+       Stripe's metadata or PayHere's order id carries exactly one of them. The
+       alternative would be putting the offer id in a provider custom field, and
+       PayHere's `md5sig` covers only merchant_id, order_id, payhere_amount,
+       payhere_currency, status_code and the secret, so such a field is unsigned
+       and attacker-controllable. Letting an unsigned value choose which bookings
+       to create would be a hole; a foreign key on our own row cannot be.
+
+       `offers` is declared further down this file; Drizzle's `.references(() =>
+       ...)` is lazy, so the forward reference is fine. */
+    offerId: uuid("offer_id").references(() => offers.id, { onDelete: "set null" }),
+
     status: bookingHoldStatusEnum("status").notNull().default("pending"),
     startsAt: ts("starts_at").notNull(),
     endsAt: ts("ends_at").notNull(),
@@ -825,6 +842,8 @@ export const bookingHolds = pgTable(
     index("booking_holds_student_idx").on(t.studentId),
     index("booking_holds_expires_idx").on(t.expiresAt),
     index("booking_holds_provider_ref_idx").on(t.providerRef),
+    /* Read once per payment, to turn the lead reference into the whole plan. */
+    index("booking_holds_offer_idx").on(t.offerId),
   ],
 );
 

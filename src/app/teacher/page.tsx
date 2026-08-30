@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CalendarCheck, CalendarClock, ExternalLink } from "lucide-react";
+import { ReportedContentNotice } from "@/components/chat/reported-content-notice";
 import { Arrow, ButtonLink } from "@/components/ui/button";
 import { Empty, Notice, Panel, Pill, Row, Rows } from "@/components/ui/panel";
 import { Reveal } from "@/components/ui/reveal";
@@ -65,6 +66,11 @@ export default async function TeacherDashboardPage() {
           all live in this portal, and students book you from them.
         </p>
       </Reveal>
+
+      {/* A report can name a teacher for a profile or a gig as easily as for a
+          message, so it belongs on both landings. Renders nothing when there is
+          nothing to say. */}
+      <ReportedContentNotice userId={user.id} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Reveal className="h-full" delay={0.06}>

@@ -65,11 +65,27 @@ export function Notice({
   tone = "info",
   icon: Icon,
   title,
+  role,
   children,
 }: {
   tone?: "info" | "ok" | "warn";
   icon?: React.ComponentType<{ className?: string }>;
   title?: string;
+  /**
+   * Pass this whenever the notice APPEARS in response to something the reader
+   * just did, rather than being part of the page they loaded.
+   *
+   * Without it the box is painted silently: a screen reader hears nothing, and
+   * the reader is left with a re-enabled button and no idea whether anything
+   * happened. `FormNotice` in `src/components/auth/auth-card.tsx` already writes
+   * this rule down for the auth forms; this is the same rule for the panels.
+   *
+   * `"alert"` interrupts and is for the cases where believing it worked would be
+   * wrong: a soft-blocked message is the one place on this platform where a
+   * message is accepted and not delivered. `"status"` waits its turn and is for
+   * a confirmation.
+   */
+  role?: "status" | "alert";
   children: ReactNode;
 }) {
   const styles = {
@@ -79,7 +95,11 @@ export function Notice({
   }[tone];
 
   return (
-    <div className={cn("flex gap-4 rounded-2xl border p-6", styles.box)}>
+    <div
+      role={role}
+      aria-live={role === "alert" ? "assertive" : role === "status" ? "polite" : undefined}
+      className={cn("flex gap-4 rounded-2xl border p-6", styles.box)}
+    >
       {Icon ? <Icon className={cn("mt-0.5 size-5 shrink-0", styles.icon)} /> : null}
       <div>
         {title ? <h2 className="text-[1.0625rem] font-semibold text-ink-900">{title}</h2> : null}

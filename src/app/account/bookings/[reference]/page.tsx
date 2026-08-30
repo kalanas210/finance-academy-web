@@ -11,6 +11,7 @@ import {
 } from "@/components/bookings/booking-list";
 import { BookingStatusPill } from "@/components/bookings/booking-status-pill";
 import { CancelPanel } from "@/components/bookings/cancel-panel";
+import { MessageTeacherButton } from "@/components/chat/message-teacher-button";
 import { ReschedulePanel } from "@/components/bookings/reschedule-panel";
 import { PageHero } from "@/components/layout/page-hero";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -283,6 +284,26 @@ export default async function BookingDetailPage({
             </div>
 
             <aside className="grid content-start gap-6">
+              {/* The only way a student can open a conversation, and it is
+                  attached to the booking that entitles them to one. The action
+                  re-derives that entitlement on the server rather than trusting
+                  the id below, so this is a shortcut and never a permission. */}
+              {viewerRole === "student" && teacher && !cancelled ? (
+                <Panel title="Talk to your teacher">
+                  <p className="text-[0.9rem] leading-relaxed text-ink-700">
+                    Ask about what to bring, what you would like to cover, or anything you are stuck
+                    on before the lesson.
+                  </p>
+                  <div className="mt-5">
+                    <MessageTeacherButton teacherProfileId={teacher.profileId} />
+                  </div>
+                  <p className="mt-4 text-[0.8rem] leading-relaxed text-ink-400">
+                    Messages stay on Lemon Learning. Phone numbers, email addresses and links to
+                    other apps are not delivered.
+                  </p>
+                </Panel>
+              ) : null}
+
               {!cancelled ? (
                 <Notice tone="info" icon={CalendarDays} title="Changing this lesson">
                   {`Cancel or move it for free up to ${FREE_WINDOW_HOURS} hours before it starts. Inside that, the payment is forfeited unless your teacher waives it.`}

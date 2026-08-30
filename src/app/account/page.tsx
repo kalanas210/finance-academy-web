@@ -7,12 +7,16 @@ import {
   Clock3,
   GraduationCap,
   Mail,
+  MessageSquare,
   ShieldCheck,
 } from "lucide-react";
+import { ReportedContentNotice } from "@/components/chat/reported-content-notice";
+import { UnreadBadge } from "@/components/chat/unread-badge";
 import { PageHero } from "@/components/layout/page-hero";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Notice, Panel, Row, Rows } from "@/components/ui/panel";
 import { bookingCountsForStudent } from "@/lib/booking-queries";
+import { unreadTotalForStudent } from "@/lib/chat/queries";
 import { getDb } from "@/lib/db";
 import { consents } from "@/lib/db/schema";
 import { ageInYears, parseDateOfBirth } from "@/lib/age";
@@ -40,6 +44,7 @@ export default async function AccountPage() {
     : undefined;
 
   const bookings = await bookingCountsForStudent(user.id);
+  const unread = await unreadTotalForStudent(user.id);
 
   const dob = user.dateOfBirth ? parseDateOfBirth(user.dateOfBirth) : null;
   const age = dob ? ageInYears(dob) : null;
@@ -97,6 +102,12 @@ export default async function AccountPage() {
                   Your consent details are not recorded, so booking, messaging and lessons stay switched off. Get in touch and we will sort it out.
                 </Notice>
               )}
+
+              {/* The in-app half of the HDCA notify step. Renders nothing when
+                  there is nothing to say, so it is mounted unconditionally and
+                  directly under the account-state notice, which is where a
+                  reader already looks for "is anything wrong". */}
+              <ReportedContentNotice userId={user.id} />
 
               <Panel title="Profile">
                 <Rows>
@@ -197,6 +208,31 @@ export default async function AccountPage() {
                   className="mt-4 w-full"
                 >
                   {bookings.upcoming + bookings.past > 0 ? "See your bookings" : "Find a teacher"}
+                </ButtonLink>
+              </div>
+
+              {/* Messages sit beside bookings for the same reason bookings sit
+                  here at all: the header cannot tell whether anybody is signed
+                  in, so this aside is the only honest place to put a way into
+                  something that only exists for people who are. */}
+              <div className="rounded-2xl border border-line bg-white p-6 shadow-[var(--shadow-card)]">
+                <p className="flex items-center gap-2 text-[0.9rem] font-semibold text-ink-900">
+                  <MessageSquare className="size-4 text-brand-600" />
+                  Your messages
+                  <UnreadBadge count={unread} className="ml-auto" />
+                </p>
+                <p className="mt-2 text-[0.85rem] leading-relaxed text-ink-500">
+                  {unread > 0
+                    ? `${unread} ${unread === 1 ? "message is" : "messages are"} waiting for you.`
+                    : "Talk to a teacher about a lesson you have booked, or about a plan you have asked them for."}
+                </p>
+                <ButtonLink
+                  href="/account/messages"
+                  variant="outline"
+                  size="sm"
+                  className="mt-4 w-full"
+                >
+                  {unread > 0 ? "Read your messages" : "Open your messages"}
                 </ButtonLink>
               </div>
 

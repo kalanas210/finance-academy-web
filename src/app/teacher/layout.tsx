@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { StatusPill } from "@/components/teachers/status-pill";
 import { TeacherNav } from "@/components/teachers/teacher-nav";
+import { unreadTotalForTeacher } from "@/lib/chat/queries";
 import { requireUser } from "@/lib/session";
 import { profileForUser } from "@/lib/teacher-queries";
 import type { TeacherStatus } from "@/lib/teachers";
@@ -15,9 +16,16 @@ import type { TeacherStatus } from "@/lib/teachers";
  * unapproved applicant should reach. They belong in the application flow,
  * which is where they get sent.
  *
- * One query, deliberately. A layout re-runs for every child route, so
+ * Two queries, deliberately. A layout re-runs for every child route, so
  * anything added here is paid for on the dashboard, the profile and the gig
  * editor alike. The pages fetch their own data.
+ *
+ * The second one is the unread count, and it is a knowing exception. A badge
+ * that only appeared on the messages page would be a badge nobody ever sees,
+ * because the point of it is to pull a teacher towards a page they are not on.
+ * It is one indexed count over this teacher's own conversations, it runs after
+ * the gate so an unapproved applicant never pays for it, and it is the only
+ * thing S6 adds to a file whose own comment warns against adding to it.
  */
 
 export const metadata: Metadata = {
@@ -31,6 +39,8 @@ export default async function TeacherLayout({ children }: { children: ReactNode 
 
   /* redirect() throws to unwind the render, so it stays out of any try. */
   if (!profile || profile.status !== "approved") redirect("/account/teach");
+
+  const unread = await unreadTotalForTeacher(profile.id);
 
   return (
     <>
@@ -55,7 +65,7 @@ export default async function TeacherLayout({ children }: { children: ReactNode 
             </div>
           </div>
 
-          <TeacherNav className="mt-8" />
+          <TeacherNav className="mt-8" unread={unread} />
         </div>
       </section>
 

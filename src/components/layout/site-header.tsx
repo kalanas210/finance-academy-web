@@ -11,8 +11,77 @@ import { LemonMark } from "@/components/ui/brand-icons";
 import { Arrow, ButtonLink } from "@/components/ui/button";
 import { RegionChoices, RegionSwitcher } from "@/components/regions/region-switcher";
 
+/**
+ * The areas where somebody is certainly signed in.
+ *
+ * The header is a client component and the session cookie is httpOnly, so it
+ * physically cannot tell whether anybody is signed in. Asking the unread
+ * endpoint on a marketing page would therefore be one request per visit that
+ * always answers 401, on the busiest pages on the site. Making the header
+ * server-aware instead is not an option either: `cookies()` in the root layout
+ * de-optimises every route beneath it, which is the S2 locked rule.
+ */
+const SIGNED_IN_PREFIXES = ["/account", "/teacher", "/lessons", "/admin"];
+
+/**
+ * A dot on the account link when messages are waiting.
+ *
+ * A dot and not a count: the desktop bar hides the account label itself below
+ * 1280, so there is nowhere to put a number, and the number is on the account
+ * page and in the teaching nav where it can be read properly. Signed out, or on
+ * any refusal at all, this answers false and the header looks exactly as it did
+ * before S6.
+ *
+ * It re-reads on navigation and when the tab comes back into view rather than
+ * on a timer. Those are the two moments a reader could have gained a message
+ * without this tab knowing, and a poll on every signed-in page would cost more
+ * than a dot is worth.
+ */
+function useUnreadDot(pathname: string): boolean {
+  const [unread, setUnread] = useState(0);
+  const inApp = SIGNED_IN_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+
+  useEffect(() => {
+    /* Nothing to ask and nothing to clear: the return value below already
+       reads false outside the signed-in areas, so a marketing page never
+       renders a dot even if a count is still sitting in state from before. */
+    if (!inApp) return;
+
+    let cancelled = false;
+
+    const read = async () => {
+      try {
+        const response = await fetch("/api/chat/unread", { cache: "no-store" });
+        if (!response.ok) {
+          if (!cancelled) setUnread(0);
+          return;
+        }
+        const data = (await response.json()) as { total?: number };
+        if (!cancelled) setUnread(typeof data.total === "number" ? data.total : 0);
+      } catch {
+        if (!cancelled) setUnread(0);
+      }
+    };
+
+    void read();
+
+    const onVisible = () => {
+      if (!document.hidden) void read();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [inApp, pathname]);
+
+  return inApp && unread > 0;
+}
+
 export function SiteHeader() {
   const pathname = usePathname();
+  const hasUnread = useUnreadDot(pathname);
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -115,7 +184,7 @@ export function SiteHeader() {
               <Link
                 href={accountNav.href}
                 className={cn(
-                  "hidden items-center gap-2 py-2 text-[0.9rem] font-semibold transition-colors duration-200 min-[1200px]:flex",
+                  "relative hidden items-center gap-2 py-2 text-[0.9rem] font-semibold transition-colors duration-200 min-[1200px]:flex",
                   pathname.startsWith(accountNav.href)
                     ? "text-pine-800"
                     : "text-ink-500 hover:text-ink-900",
@@ -123,6 +192,15 @@ export function SiteHeader() {
               >
                 <UserRound className="size-[1.05rem]" />
                 <span className="sr-only xl:not-sr-only">{accountNav.label}</span>
+                {hasUnread ? (
+                  <>
+                    <span
+                      aria-hidden
+                      className="absolute -top-0.5 left-[0.7rem] size-2 rounded-full bg-accent-400"
+                    />
+                    <span className="sr-only">You have unread messages</span>
+                  </>
+                ) : null}
               </Link>
 
               <ButtonLink href="/teachers" size="sm" className="hidden sm:inline-flex">
@@ -222,7 +300,18 @@ export function SiteHeader() {
                   )}
                 >
                   {accountNav.label}
-                  <UserRound className="size-[1.15rem] text-ink-300" />
+                  {/* The drawer is the ONLY nav below 1200px, so the dot has to
+                      be here too or the signal is invisible to most of the
+                      people on this site. */}
+                  <span className="flex items-center gap-2.5">
+                    {hasUnread ? (
+                      <>
+                        <span aria-hidden className="size-2 rounded-full bg-accent-400" />
+                        <span className="sr-only">You have unread messages</span>
+                      </>
+                    ) : null}
+                    <UserRound className="size-[1.15rem] text-ink-300" />
+                  </span>
                 </Link>
               </nav>
 

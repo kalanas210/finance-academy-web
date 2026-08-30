@@ -9,7 +9,11 @@ import { Reveal } from "@/components/ui/reveal";
 import { Empty, Pill } from "@/components/ui/panel";
 import { ButtonLink } from "@/components/ui/button";
 import { CtaBand } from "@/components/home/cta-band";
+import { CustomPlanForm } from "@/components/chat/custom-plan-form";
 import { GigCard } from "@/components/teachers/gig-card";
+import { currencyFor } from "@/lib/money";
+import { getRegion } from "@/lib/region-server";
+import { getCurrentUser } from "@/lib/session";
 import { publicProfile } from "@/lib/teacher-queries";
 import { countryLabel } from "@/lib/teachers";
 import { site } from "@/lib/site";
@@ -98,6 +102,25 @@ export default async function TeacherProfilePage({
   const { profile, gigs } = data;
   const firstName = profile.displayName.split(/\s+/)[0] || profile.displayName;
   const videoUrl = safeVideoUrl(profile.introVideoUrl);
+
+  /*
+   * Two cookie reads, for the custom plan panel at the foot of the page.
+   *
+   * `getRegion` gives the currency the budget hint is worded in, and it is also
+   * what stamps `custom_requests.budget_currency` when the form is submitted:
+   * that column is how a student's currency reaches a teacher who cannot see
+   * their region. `getCurrentUser` decides whether the panel shows the form or
+   * a sign-in link, because the session cookie is httpOnly and the form is a
+   * client component that cannot tell.
+   *
+   * Both make this route render on demand rather than being cached whole, which
+   * it already effectively was: it reads the profile and its gigs from the
+   * database on every request. The S2 rule this must not break is about the
+   * ROOT LAYOUT, where a dynamic API would drag the four prerendered region
+   * landings down with it. A single page paying for its own cookie read is the
+   * sanctioned case.
+   */
+  const [region, viewer] = await Promise.all([getRegion(), getCurrentUser()]);
 
   return (
     <>
@@ -248,6 +271,30 @@ export default async function TeacherProfilePage({
               </ButtonLink>
             </div>
           </Reveal>
+        </div>
+      </section>
+
+      {/*
+        The other way into a conversation.
+
+        A booking opens a thread, and so does this. There is no third way and
+        there is no way at all from the teacher's side, which is what "no cold
+        messages to children" means in practice: an adult on this platform
+        cannot reach a student who has not first booked with them or asked them
+        for something.
+      */}
+      <section className="py-20 lg:py-24">
+        <div className="container-site">
+          <div className="mx-auto max-w-2xl">
+            <Reveal>
+              <CustomPlanForm
+                teacherProfileId={profile.id}
+                teacherName={profile.displayName}
+                currency={currencyFor(region)}
+                signedIn={Boolean(viewer)}
+              />
+            </Reveal>
+          </div>
         </div>
       </section>
 

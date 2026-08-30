@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 
 import { audit } from "@/lib/audit";
 import { fulfilPayment } from "@/lib/booking/fulfil";
+import { fulfilOfferPayment, offerHoldsFor } from "@/lib/booking/offer-fulfil";
 import { sendBookingNotifications } from "@/lib/email";
 import { MAX_AMOUNT_MINOR, toMinor } from "@/lib/money";
 import { PAYHERE_STATUS, verifyNotification } from "@/lib/payhere";
@@ -130,7 +131,7 @@ export async function POST(request: Request) {
      instead of writing a second booking. */
   const providerPaymentId = payload.payment_id || `PAYHERE-${reference}`;
 
-  const result = await fulfilPayment({
+  const fulfilInput = {
     provider: "payhere",
     providerPaymentId,
     reference,
@@ -138,7 +139,68 @@ export async function POST(request: Request) {
     currency,
     paidAt: new Date(),
     rawPayload,
-  });
+  } as const;
+
+  /*
+   * A custom plan is one charge and several lessons.
+   *
+   * The plan is found through `booking_holds.offer_id`, a foreign key on our own
+   * row reached from the reference PayHere echoed back as `order_id`. Nothing is
+   * read out of a custom field, deliberately: PayHere's `md5sig` covers only
+   * merchant_id, order_id, payhere_amount, payhere_currency, status_code and the
+   * secret, so a custom field is unsigned, and an unsigned value choosing which
+   * bookings to create would be a hole a payer could walk through.
+   */
+  const plan = await offerHoldsFor(reference);
+
+  if (plan) {
+    const offer = await fulfilOfferPayment(fulfilInput);
+
+    for (const booking of offer.notifications) {
+      after(() => sendBookingNotifications({ kind: "created", booking }));
+    }
+
+    console.info(
+      `[payhere] plan ${offer.offerId} paid by ${reference}: ${offer.created} booked, ` +
+        `${offer.alreadyFulfilled} already done, ${offer.rejected.length} rejected, ` +
+        `${offer.missing} with no hold left.`,
+    );
+
+    await audit({
+      actorId: null,
+      action: offer.created > 0 ? "payment.fulfilled" : "payment.rejected",
+      entityType: "offer",
+      entityId: offer.offerId,
+      detail: {
+        reference,
+        provider: "payhere",
+        providerPaymentId,
+        amountMinor,
+        currency,
+        created: offer.created,
+        alreadyFulfilled: offer.alreadyFulfilled,
+        rejected: offer.rejected,
+        /* No `payments` row exists for a session whose hold was taken over, so
+           the refund queue will not carry it. This row is the record. */
+        missing: offer.missing,
+      },
+      request: "none",
+    });
+
+    if (offer.rejected.length > 0 || offer.missing > 0) {
+      /* PayHere has no refund API at all, so this one is a human job and this
+         line plus the audit row are how that human finds out. */
+      console.error(
+        `[payhere] ${offer.rejected.length} rejected and ${offer.missing} missing sessions of ` +
+          `plan ${offer.offerId}. Payment ${providerPaymentId} is partly unspent and needs ` +
+          `refunding by hand.`,
+      );
+    }
+
+    return new NextResponse("ok", { status: 200 });
+  }
+
+  const result = await fulfilPayment(fulfilInput);
 
   if (result.status === "created") {
     /* Scheduled rather than awaited. PayHere retries a notification it does not

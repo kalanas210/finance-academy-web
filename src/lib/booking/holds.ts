@@ -29,14 +29,34 @@ import type { Currency, RegionId } from "@/lib/regions";
 export const HOLD_TTL_MINUTES = 15;
 
 /**
- * Live pending holds one student may have at once.
+ * Live CHECKOUTS one student may have at once.
  *
  * Not a security control, a courtesy one: without it a signed-in account can
  * walk a teacher's whole calendar taking holds and empty it fifteen minutes at
  * a time. Three is enough for a student comparing a couple of times in
  * separate tabs.
+ *
+ * It counts checkouts rather than rows, and that distinction arrived with S6.
+ * An accepted custom offer of five sessions is five holds taken in one loop, so
+ * a row count would refuse the fourth session of a plan the teacher wrote and
+ * the student agreed to, reporting "too many holds" for a single deliberate
+ * act. One accepted offer is one act of reserving a calendar, however many
+ * sessions it carries, so the holds of one offer count once. The real guard on
+ * a teacher proposing five hundred sessions is `MAX_OFFER_SESSIONS` in
+ * `src/lib/chat/offers.ts`, which is twelve, and it belongs there: it is a
+ * question about what a plan may contain, not about how many checkouts a
+ * student may leave open.
  */
 export const MAX_LIVE_HOLDS_PER_STUDENT = 3;
+
+/**
+ * How many live rows the cap query reads before it stops counting.
+ *
+ * With offers, the number of rows behind three checkouts is no longer three: it
+ * is up to three plans of twelve sessions. This is comfortably above that and
+ * bounds the read regardless.
+ */
+const HOLD_SCAN_LIMIT = 64;
 
 const MS_PER_MINUTE = 60_000;
 
@@ -55,6 +75,14 @@ export type TakeHoldInput = {
   commissionMinor: number;
   provider: CheckoutProvider;
   note?: string | null;
+  /**
+   * Set only when this hold is one session of an accepted custom offer.
+   *
+   * It is what lets a payment handler get from the single reference a provider
+   * echoes back to the other N-1 sessions of the same plan, and what lets the
+   * churn cap below count one plan as one checkout.
+   */
+  offerId?: string | null;
   /** Defaults to HOLD_TTL_MINUTES. */
   ttlMinutes?: number;
 };
@@ -99,6 +127,17 @@ const liveHold = or(
  * to the upsert and is refused as taken, which it is: the teacher cannot teach
  * both at once.
  *
+ * Reuse deliberately leaves `offerId` alone as well, for exactly the reason it
+ * leaves the amount alone, and S6 depends on that rather than working round it.
+ * A student who already has a single-lesson checkout open on one of a plan's
+ * instants gets that row back carrying the gig price and no offer id. Rewriting
+ * it here to the plan's share would silently repoint an in-flight PaymentIntent
+ * at a different amount, so the student paying the FIRST checkout would then be
+ * rejected for `amount_mismatch` after a real charge. So the row is returned
+ * unchanged and `startOfferCheckout` refuses the accept on the spot, before any
+ * money moves, with a sentence telling the student to finish or leave the other
+ * checkout. Moving the fix into this branch would move the harm, not remove it.
+ *
  * Second, the takeover upsert. One statement, so two students racing cannot
  * both win: the loser blocks on the winner's uncommitted row, then re-evaluates
  * the action predicate against the committed result and matches nothing. The
@@ -136,10 +175,20 @@ export async function takeHold(input: TakeHoldInput): Promise<TakeHoldResult> {
     if (reused) return { ok: true, hold: reused, reused: true };
   }
 
-  /* The churn cap, checked after reuse so that finishing a checkout already in
-     flight is never the thing that gets refused. */
+  /*
+   * The churn cap, checked after reuse so that finishing a checkout already in
+   * flight is never the thing that gets refused.
+   *
+   * Rows are grouped into checkouts before they are counted: every hold of one
+   * custom offer shares an `offerId` and counts once, and an ordinary
+   * single-lesson hold is its own group keyed by its own id. The group this
+   * call is about to join is then removed from the tally, so taking the fourth
+   * session of a twelve-session plan is never refused by the three sessions
+   * that preceded it. See `MAX_LIVE_HOLDS_PER_STUDENT` above for why counting
+   * checkouts is the rule the constant always meant.
+   */
   const live = await db
-    .select({ id: bookingHolds.id })
+    .select({ id: bookingHolds.id, offerId: bookingHolds.offerId })
     .from(bookingHolds)
     .where(
       and(
@@ -148,9 +197,12 @@ export async function takeHold(input: TakeHoldInput): Promise<TakeHoldResult> {
         gt(bookingHolds.expiresAt, sql`now()`),
       ),
     )
-    .limit(MAX_LIVE_HOLDS_PER_STUDENT + 1);
+    .limit(HOLD_SCAN_LIMIT);
 
-  if (live.length >= MAX_LIVE_HOLDS_PER_STUDENT) {
+  const checkouts = new Set(live.map((row) => row.offerId ?? row.id));
+  if (input.offerId) checkouts.delete(input.offerId);
+
+  if (checkouts.size >= MAX_LIVE_HOLDS_PER_STUDENT) {
     return { ok: false, reason: "too_many_holds" };
   }
 
@@ -179,6 +231,7 @@ export async function takeHold(input: TakeHoldInput): Promise<TakeHoldResult> {
           commissionMinor: input.commissionMinor,
           provider: input.provider,
           note,
+          offerId: input.offerId ?? null,
           expiresAt,
         })
         .onConflictDoUpdate({
@@ -196,6 +249,12 @@ export async function takeHold(input: TakeHoldInput): Promise<TakeHoldResult> {
             commissionMinor: sql`excluded.commission_minor`,
             provider: sql`excluded.provider`,
             note: sql`excluded.note`,
+            /* Taken over, not carried across. The previous holder's plan is not
+               this holder's, and a stale offer id here would attach one
+               student's session to another student's payment. `excluded` is the
+               row this statement proposed, so an ordinary checkout taking a
+               lapsed offer hold over correctly writes null. */
+            offerId: sql`excluded.offer_id`,
             expiresAt: sql`excluded.expires_at`,
             /* The previous holder's payment intent and booking are not this
                holder's. Carrying either across would attach one student's
@@ -226,6 +285,38 @@ export async function takeHold(input: TakeHoldInput): Promise<TakeHoldResult> {
 
   /* Unreachable: the loop above either returns or rethrows. */
   return { ok: false, reason: "slot_taken" };
+}
+
+/**
+ * Is somebody part way through paying for this plan right now?
+ *
+ * Lives here because nothing outside this module reads `booking_holds`, and the
+ * question belongs to `src/lib/chat/offers.ts`: an offer that still has live
+ * holds against it has a student sitting on a card form, and withdrawing,
+ * declining or expiring it out from under them writes a state the payment is
+ * about to contradict.
+ *
+ * It is deliberately NOT the whole answer. `claimHold` still honours a hold that
+ * lapsed but was never taken over, so a student who finishes a slow bank
+ * redirect twenty minutes later pays against holds this returns false for. That
+ * residual window is closed at the other end, by `markOfferAccepted` accepting
+ * an offer out of `expired`, `withdrawn` or `declined`: money that moved wins
+ * over a state a sweep or a click set while it was moving.
+ */
+export async function liveHoldsForOffer(tx: DbOrTx, offerId: string): Promise<boolean> {
+  const rows = await tx
+    .select({ id: bookingHolds.id })
+    .from(bookingHolds)
+    .where(
+      and(
+        eq(bookingHolds.offerId, offerId),
+        eq(bookingHolds.status, "pending"),
+        gt(bookingHolds.expiresAt, sql`now()`),
+      ),
+    )
+    .limit(1);
+
+  return rows.length > 0;
 }
 
 export async function holdByReference(reference: string): Promise<BookingHold | null> {
