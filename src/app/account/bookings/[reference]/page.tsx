@@ -13,13 +13,14 @@ import { BookingStatusPill } from "@/components/bookings/booking-status-pill";
 import { CancelPanel } from "@/components/bookings/cancel-panel";
 import { ReschedulePanel } from "@/components/bookings/reschedule-panel";
 import { PageHero } from "@/components/layout/page-hero";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Notice, Panel, Row, Rows } from "@/components/ui/panel";
 import { waiveCancellationFeeAction } from "@/lib/booking-actions";
 import { bookingByReference, type BookingDetail } from "@/lib/booking-queries";
 import type { CheckoutProvider } from "@/lib/booking/api-types";
 import { evaluateBookingChange, FREE_WINDOW_HOURS } from "@/lib/booking/policy";
 import { timezoneLabel } from "@/lib/booking/timezones";
+import { lessonPath } from "@/lib/lessons/room";
 import { formatMinor } from "@/lib/money";
 import { requireUser } from "@/lib/session";
 import { profileForUser } from "@/lib/teacher-queries";
@@ -107,6 +108,13 @@ export default async function BookingDetailPage({
 
   const cancelled = booking.status === "cancelled" || booking.status === "refunded";
 
+  /* Offered only while the booking is live. `lessonPath` answers "" when there
+     is no session row, which is only true of a legacy guest booking from the
+     retired wizard, and a link to "/lessons/" would be a 404 dressed up as an
+     invitation. A cancelled lesson's page still renders, but pointing somebody
+     at a door that has been taken off its hinges reads as an offer. */
+  const lessonHref = cancelled ? "" : lessonPath(detail.session?.id);
+
   /* Whether a waiver is worth offering is the policy's answer to a different
      question: what would happen if this booking's STUDENT tried to cancel right
      now? `waivable` is true exactly when that would cost them the payment and a
@@ -169,12 +177,30 @@ export default async function BookingDetailPage({
                   <Row label="Reference" value={booking.reference} />
                 </Rows>
 
-                {/* S5 brings the lesson room. Saying so here is better than a
-                    reader hunting for a join link that does not exist yet. */}
-                <p className="pt-4 text-[0.85rem] leading-relaxed text-ink-500">
-                  The lesson room opens from this page closer to the time. Nothing to install, and
-                  no link to keep track of.
-                </p>
+                {/* The one entrance to the lesson. `detail.session` is already
+                    in the six-way read above, so this costs no extra query, and
+                    the room itself is acquired by the lesson page rather than
+                    here: a booking page that had to reach Whereby before it
+                    could render would fail for a reason that has nothing to do
+                    with the booking. */}
+                {lessonHref ? (
+                  <div className="pt-5">
+                    <ButtonLink href={lessonHref} size="sm">
+                      Open the lesson room
+                    </ButtonLink>
+                    <p className="pt-4 text-[0.85rem] leading-relaxed text-ink-500">
+                      The lesson runs on that page, in your browser. Nothing to install, and no
+                      other link to keep track of. The room opens shortly before the start, and the
+                      lesson is recorded.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="pt-4 text-[0.85rem] leading-relaxed text-ink-500">
+                    {cancelled
+                      ? "This lesson is cancelled, so there is no room to open."
+                      : "The lesson room is not attached to this booking. Reply to your confirmation email and we will sort it out."}
+                  </p>
+                )}
               </Panel>
 
               <Panel title="Payment">

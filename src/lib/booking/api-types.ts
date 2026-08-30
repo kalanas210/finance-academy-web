@@ -211,6 +211,17 @@ export type BookingNotification = {
   provider: CheckoutProvider;
   /** Absolute. siteUrl() + /account/bookings/<reference>. */
   manageUrl: string;
+  /**
+   * Absolute. siteUrl() + /lessons/<lessonSessionId>, and the ONLY join link
+   * this platform issues: the lesson runs on Whereby inside that page, so there
+   * is no external meeting url to put in an email or a calendar file.
+   *
+   * An empty string when the booking has no lesson session, which is only true
+   * of a legacy guest row from the retired single-tutor wizard. The templates
+   * and the `.ics` builder both test for truthiness and simply leave the link
+   * out, rather than emitting a "/lessons/" that goes nowhere.
+   */
+  lessonUrl: string;
   /** bookings.ics_sequence at the time of sending. */
   icsSequence: number;
 };

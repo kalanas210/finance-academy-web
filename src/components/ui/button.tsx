@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import type { ComponentPropsWithoutRef, ComponentPropsWithRef, ReactNode } from "react";
 
 type Variant = "primary" | "secondary" | "outline" | "ghost" | "light";
 type Size = "sm" | "md" | "lg";
@@ -31,13 +31,20 @@ type CommonProps = {
   children: ReactNode;
 };
 
+/*
+ * `ComponentPropsWithRef`, not `WithoutRef`. React 19 passes `ref` to a
+ * function component as an ordinary prop, so the spread below forwards it to
+ * the real <button> with no forwardRef wrapper. A caller that has to move
+ * focus onto a button it just revealed needs that, and the alternative is a
+ * hand-rolled <button> beside the design system that drifts away from it.
+ */
 export function Button({
   variant = "primary",
   size = "md",
   className,
   children,
   ...props
-}: CommonProps & ComponentPropsWithoutRef<"button">) {
+}: CommonProps & ComponentPropsWithRef<"button">) {
   return (
     <button className={cn(base, variants[variant], sizes[size], className)} {...props}>
       {children}

@@ -90,24 +90,29 @@ payment, so persist paid orders there once a database is added.
 > On `localhost`, PayHere cannot reach `notify_url`. Local runs use the
 > simulated-payment path — that is expected.
 
-### Google Calendar
+### Whereby (the lesson room)
 
 ```
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
-GOOGLE_REFRESH_TOKEN=
-GOOGLE_CALENDAR_ID=primary
+WHEREBY_API_KEY=
+WHEREBY_WEBHOOK_SECRET=
 ```
 
-Setup steps are in `.env.example`. Once set, confirming a booking:
+Setup steps are in `INTEGRATION.md` Part 1. Lessons run in a Whereby room
+embedded in an auth-gated page on this site, and the only address anyone is ever
+sent is `/lessons/<id>` on this domain. **There is no Google Meet link and no
+Zoom link anywhere**; the `GOOGLE_*` variables are dead and nothing reads them.
 
-- creates the event on the tutor's calendar,
-- generates a Google Meet link,
-- emails the student a calendar invite (`sendUpdates: "all"`),
-- hides that slot from every future availability lookup.
+Once the key is set, a paid booking:
 
-Until then the confirmation screen is labelled **demo mode** so nobody mistakes
-a placeholder link for a real one.
+- gets its own room, created after the payment is committed and healed on first
+  view if that ever fails,
+- records automatically, kept 30 days and then deleted, playable only by an
+  admin and only through an audited link,
+- writes attendance from the `room.client.joined` and `room.client.left`
+  webhooks.
+
+Until then the lesson page renders a clearly labelled placeholder saying no video
+provider is configured, so nobody mistakes a stand-in for a real room.
 
 ---
 

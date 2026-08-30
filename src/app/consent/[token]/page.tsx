@@ -4,6 +4,9 @@ import { AuthCard, FormNotice } from "@/components/auth/auth-card";
 import { ConsentForm } from "@/components/auth/consent-form";
 import { getDb } from "@/lib/db";
 import { consents, user as userTable } from "@/lib/db/schema";
+/* The retention period a parent is being asked to agree to, read from the one
+   constant the deletion sweep acts on. This page IS the promise. */
+import { RECORDING_RETENTION_DAYS } from "@/lib/whereby";
 
 export const metadata: Metadata = {
   title: "Approve a student account",
@@ -108,7 +111,7 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
               },
               {
                 title: "Lesson recording",
-                copy: "Every lesson is recorded automatically for safety, kept for 30 days, then deleted. Only our admin team can view a recording, and every view is logged.",
+                copy: `Every lesson is recorded automatically for safety, kept for ${RECORDING_RETENTION_DAYS} days, then deleted. Only our admin team can view a recording, and every view is logged.`,
               },
             ].map((item) => (
               <li key={item.title} className="flex gap-3">

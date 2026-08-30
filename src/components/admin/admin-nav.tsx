@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { LayoutDashboard, ShieldCheck, SlidersHorizontal, Video } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * The three places an admin actually goes.
+ * The four places an admin actually goes.
  *
  * Styled to match the site header rather than inventing a second nav
  * language: same weight, same pine active colour, same lemon underline. An
@@ -17,6 +17,11 @@ import { cn } from "@/lib/utils";
 const LINKS = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/teachers", label: "Applications", icon: ShieldCheck },
+  /* Lessons rather than Sessions in the label: Better Auth owns a table called
+     `session`, and an admin reading "Sessions" beside a user list would
+     reasonably expect sign-ins, not video calls. The route keeps the schema's
+     own word; the label uses the reader's. */
+  { href: "/admin/sessions", label: "Lessons", icon: Video },
   { href: "/admin/guardrails", label: "Price limits", icon: SlidersHorizontal },
 ];
 

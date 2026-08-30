@@ -10,6 +10,11 @@ import {
   zonedTimeLabel,
 } from "@/lib/booking/timezones";
 import { site } from "@/lib/site";
+/* The retention period is quoted to a parent in the consent email and to both
+   parties in every booking email, which makes those messages a written promise
+   somebody keeps in their inbox. Reading the number from the one constant the
+   sweep deletes on means the promise cannot outlive the policy. */
+import { RECORDING_RETENTION_DAYS } from "@/lib/whereby";
 
 /**
  * Transactional email.
@@ -287,7 +292,7 @@ export async function sendParentalConsentEmail({
       `<ul style="margin:0 0 14px 0;padding-left:20px;font-size:15px;line-height:1.7;color:${INK};">
         <li>Your child holding a student account with us.</li>
         <li>The information we collect to run it: their name, email, date of birth and lesson history.</li>
-        <li>Lessons being recorded. Every lesson is recorded automatically for safety, kept for 30 days, then deleted.</li>
+        <li>Lessons being recorded. Every lesson is recorded automatically for safety, kept for ${RECORDING_RETENTION_DAYS} days, then deleted.</li>
       </ul>`,
       button(url, "Review and give approval"),
       quiet(`If the button does not work, paste this into your browser: ${escapeHtml(url)}`),
@@ -310,7 +315,7 @@ export async function sendParentalConsentEmail({
     "You would be agreeing to:",
     "  - Your child holding a student account with us.",
     "  - The information we collect to run it: name, email, date of birth and lesson history.",
-    "  - Lessons being recorded. Every lesson is recorded automatically for safety, kept for 30 days, then deleted.",
+    `  - Lessons being recorded. Every lesson is recorded automatically for safety, kept for ${RECORDING_RETENTION_DAYS} days, then deleted.`,
     "",
     `Review and give approval: ${url}`,
     "",
@@ -402,6 +407,15 @@ export async function sendNotificationEmail({
    lesson changes hands: it is booked, it is moved, it is cancelled. Both
    people get their own message, each written in their own time zone, each
    carrying its own calendar attachment.
+
+   The join link in all of them is `booking.lessonUrl`, an absolute
+   /lessons/<id> address on this site, and it is the same one for the student
+   and the teacher: that page works out which door each of them gets. No mail
+   ever carries a Whereby url. Rooms are created, released on cancellation and
+   rebuilt on a reschedule, so a provider url sent in an email is a link that
+   goes dead the first time anybody moves the lesson. The two cancellation
+   templates carry no join button at all, because there is nothing left to
+   join.
 
    Nothing in here is allowed to throw. Every caller schedules it inside
    `after()`, behind a 200 that has already been earned by a committed
@@ -523,6 +537,14 @@ function icsAttachment(input: {
     attendeeEmail: input.attendeeEmail,
     attendeeName: input.attendeeName,
     organiserName: booking.teacherName,
+    /* `|| undefined` rather than the value straight through: an empty string is
+       what a legacy guest booking with no lesson session produces, and an empty
+       LOCATION line in an .ics reads to some clients as a place called nothing.
+       A cancellation still carries it, and that is correct: the event being
+       withdrawn is the one that had this location, and a CANCEL whose fields
+       disagree with the REQUEST it withdraws is the sort of thing Outlook
+       quietly ignores. */
+    joinUrl: booking.lessonUrl || undefined,
     sequence: booking.icsSequence,
     method,
   });
@@ -629,7 +651,17 @@ function composeForStudent(input: {
             : `${escapeHtml(first)}, your lesson with ${escapeHtml(booking.teacherName)} has moved to a new time.`,
         ),
         detailTable(rows),
+        /* The room first, above the booking page. A student reading this two
+           minutes before the new time wants the door, not the paperwork. */
+        ...(booking.lessonUrl ? [button(booking.lessonUrl, "Open the lesson room")] : []),
         button(booking.manageUrl, "See your booking"),
+        ...(booking.lessonUrl
+          ? [
+              quiet(
+                "The lesson runs on that page, in your browser. There is nothing to install and no other link to keep track of, and the lesson is recorded.",
+              ),
+            ]
+          : []),
         quiet(
           "The invitation attached is an update to the one you already have, so your calendar moves this lesson rather than adding a second one.",
         ),
@@ -647,8 +679,14 @@ function composeForStudent(input: {
       "",
       ...detailLines(rows),
       "",
+      ...(booking.lessonUrl ? [`Open the lesson room: ${booking.lessonUrl}`, ""] : []),
       `See your booking: ${booking.manageUrl}`,
       "",
+      ...(booking.lessonUrl
+        ? [
+            "The lesson runs on that page, in your browser. There is nothing to install and no other link to keep track of, and the lesson is recorded.",
+          ]
+        : []),
       "The invitation attached is an update to the one you already have, so your calendar moves this lesson rather than adding a second one.",
       "Nothing about the payment changes when a lesson moves.",
     ].join("\n");
@@ -666,7 +704,20 @@ function composeForStudent(input: {
         `Good news ${escapeHtml(first)}, ${escapeHtml(booking.teacherName)} has your booking and this time is held for you.`,
       ),
       detailTable(rows),
+      /* Above "See your booking" on purpose. This is the link the student will
+         come back to this email for on the day. */
+      ...(booking.lessonUrl ? [button(booking.lessonUrl, "Open the lesson room")] : []),
       button(booking.manageUrl, "See your booking"),
+      ...(booking.lessonUrl
+        ? [
+            quiet(
+              "The lesson runs on that page, in your browser. There is nothing to install and no other link to keep track of. The room opens shortly before the start.",
+            ),
+            quiet(
+              `Lessons are recorded automatically. The recording is kept for ${RECORDING_RETENTION_DAYS} days and then deleted, and only an admin can view it, with every view logged.`,
+            ),
+          ]
+        : []),
       quiet(
         "Your booking page holds everything we know about this lesson, and it is where you go to move it or cancel it.",
       ),
@@ -688,8 +739,15 @@ function composeForStudent(input: {
     "",
     ...detailLines(rows),
     "",
+    ...(booking.lessonUrl ? [`Open the lesson room: ${booking.lessonUrl}`, ""] : []),
     `See your booking: ${booking.manageUrl}`,
     "",
+    ...(booking.lessonUrl
+      ? [
+          "The lesson runs on that page, in your browser. There is nothing to install and no other link to keep track of. The room opens shortly before the start.",
+          `Lessons are recorded automatically. The recording is kept for ${RECORDING_RETENTION_DAYS} days and then deleted, and only an admin can view it, with every view logged.`,
+        ]
+      : []),
     "Your booking page holds everything we know about this lesson, and it is where you go to move it or cancel it.",
     "The calendar invitation is attached. Open it once and the lesson lands in your own calendar.",
     "",
@@ -806,6 +864,11 @@ function composeForTeacher(input: {
         studentWhen
           ? quiet(`For ${escapeHtml(booking.studentName)} that is ${escapeHtml(studentWhen)}.`)
           : "",
+        /* The teacher gets the same /lessons/<id> address the student gets. The
+           page hands them the host door and the student the guest one, so one
+           link is correct for both and neither can be forwarded into the
+           other's role. */
+        booking.lessonUrl ? button(booking.lessonUrl, "Open the lesson room") : "",
         button(schedule, "Open your schedule"),
         quiet(
           "The invitation attached is an update to the one you already have, so your calendar moves this lesson rather than adding a second one.",
@@ -825,6 +888,7 @@ function composeForTeacher(input: {
       ...detailLines(rows),
       ...(studentWhen ? ["", `For ${booking.studentName} that is ${studentWhen}.`] : []),
       "",
+      ...(booking.lessonUrl ? [`Open the lesson room: ${booking.lessonUrl}`] : []),
       `Open your schedule: ${schedule}`,
     ].join("\n");
 
@@ -844,7 +908,15 @@ function composeForTeacher(input: {
       studentWhen
         ? quiet(`For ${escapeHtml(booking.studentName)} that is ${escapeHtml(studentWhen)}.`)
         : "",
+      /* Same address as the student's, and the page decides which door each of
+         them gets. The teacher's opens an hour early so they can set up. */
+      booking.lessonUrl ? button(booking.lessonUrl, "Open the lesson room") : "",
       button(schedule, "Open your schedule"),
+      booking.lessonUrl
+        ? quiet(
+            `The lesson runs on that page. It is recorded automatically, the recording is kept for ${RECORDING_RETENTION_DAYS} days and then deleted, and only an admin can view it.`,
+          )
+        : "",
       quiet("The calendar invitation is attached, so this lesson can sit in your own calendar too."),
       divider(),
       quiet(
@@ -863,8 +935,15 @@ function composeForTeacher(input: {
     ...detailLines(rows),
     ...(studentWhen ? ["", `For ${booking.studentName} that is ${studentWhen}.`] : []),
     "",
+    ...(booking.lessonUrl ? [`Open the lesson room: ${booking.lessonUrl}`] : []),
     `Open your schedule: ${schedule}`,
     "",
+    ...(booking.lessonUrl
+      ? [
+          `The lesson runs on that page. It is recorded automatically, the recording is kept for ${RECORDING_RETENTION_DAYS} days and then deleted, and only an admin can view it.`,
+          "",
+        ]
+      : []),
     "The calendar invitation is attached, so this lesson can sit in your own calendar too.",
     "",
     "A student can move or cancel for free up to 24 hours before the start. Inside 24 hours they forfeit the lesson, and you can waive that from your schedule if you would rather they did not.",

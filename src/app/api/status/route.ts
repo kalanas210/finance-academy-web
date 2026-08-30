@@ -9,6 +9,7 @@ import {
   stripePublishableKey,
   stripeWebhookConfigured,
 } from "@/lib/stripe";
+import { wherebyConfigured, wherebyWebhookConfigured } from "@/lib/whereby";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,12 @@ export const dynamic = "force-dynamic";
  * to verify the message that says so, which means money moves and no booking is
  * ever created. Reporting the two separately makes that state visible before it
  * costs anyone a lesson.
+ *
+ * Whereby has exactly the same shape of trap, which is why it is reported the
+ * same way. An api key with no webhook secret creates rooms perfectly well and
+ * then refuses every event Whereby sends back, so attendance is never recorded
+ * and a recording's id never lands on the lesson. Nothing looks broken until
+ * somebody asks who was in a lesson and there is no answer.
  */
 
 /** A real query, because a URL being set says nothing about Postgres answering. */
@@ -56,6 +63,10 @@ export async function GET() {
   const stripe = stripeConfigured();
   const stripeWebhook = stripeWebhookConfigured();
   const payhere = payhereConfigured();
+  const whereby = wherebyConfigured();
+  const wherebyWebhook = wherebyWebhookConfigured();
+  const cronSecret = Boolean(process.env.CRON_SECRET);
+  const schedulerRunning = database && process.env.DISABLE_CRON !== "1";
 
   const reachable = database ? await databaseReachable() : false;
 
@@ -95,6 +106,33 @@ export async function GET() {
         : stripe
           ? "Sri Lankan checkout falls back to Stripe, still charging in rupees."
           : "Sri Lankan checkout runs in the same labelled simulated mode as everywhere else.",
+    },
+    whereby: {
+      configured: whereby,
+      webhookConfigured: wherebyWebhook,
+      missing: missing("WHEREBY_API_KEY", "WHEREBY_WEBHOOK_SECRET"),
+      effect: !whereby
+        ? "Lessons get a clearly labelled placeholder instead of a video room. Booking, emails and the lesson page all work; nothing can be joined and nothing is recorded."
+        : !wherebyWebhook
+          ? "Rooms are created and can be joined, but every event Whereby sends back is refused. Attendance is not recorded and no recording is ever attached to a lesson. Set the webhook secret."
+          : "Lessons run in the room on the lesson page, attendance is recorded, and recordings are attached and swept after 30 days.",
+    },
+    scheduledJobs: {
+      /* Two independent facts, not one. The in-process scheduler is what runs
+         the jobs on a single-process deployment; CRON_SECRET is what lets a
+         system crontab run them instead, which is the supported answer the
+         moment the box runs more than one worker. Either alone is enough, and
+         neither is a substitute for the other being reported honestly.
+         `inProcessEnabled` is the configuration, not a liveness check: it says
+         the scheduler was not switched off, not that a timer is ticking. */
+      inProcessEnabled: schedulerRunning,
+      routesEnabled: cronSecret,
+      missing: missing("CRON_SECRET"),
+      effect: schedulerRunning
+        ? "Reminder emails go out every five minutes and recordings are swept nightly at 03:17 UTC, from inside this process."
+        : !database
+          ? "No database, so there is nothing to sweep and the scheduler is not started."
+          : "DISABLE_CRON is set, so this process runs no jobs. Something else has to call the cron routes.",
     },
   });
 }

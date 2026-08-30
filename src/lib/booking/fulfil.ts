@@ -23,6 +23,7 @@ import {
   type BookingHold,
 } from "@/lib/db/schema";
 import { siteUrl } from "@/lib/email";
+import { ensureLessonRoom, lessonUrl } from "@/lib/lessons/room";
 import { splitCommission } from "@/lib/money";
 import type { Currency } from "@/lib/regions";
 
@@ -61,6 +62,12 @@ import type { Currency } from "@/lib/regions";
  * should happen when the database blinks. Swallowing it here would turn a
  * transient failure into a permanently lost booking, which is the bug this
  * module exists to kill.
+ *
+ * One thing happens OUTSIDE the transaction, at the very bottom: the Whereby
+ * room. It is network IO, so it must not hold a database lock, and the row it
+ * belongs to can still be deleted inside the transaction. It is therefore
+ * acquired after COMMIT, its failure is logged rather than thrown, and the
+ * lesson page heals a room that never arrived. See `src/lib/lessons/room.ts`.
  *
  * What this function never does: send an email (the caller schedules that with
  * `after()`, so a slow mailer cannot hold up the 200 and make the provider
@@ -210,7 +217,7 @@ export async function fulfilPayment(input: FulfilInput): Promise<FulfilResult> {
      500 so it retries. */
   const db = requireDb();
 
-  return db.transaction(async (tx) => {
+  const result: FulfilResult = await db.transaction(async (tx) => {
     /*
      * Statement one, before anything else is read or written.
      *
@@ -388,9 +395,16 @@ export async function fulfilPayment(input: FulfilInput): Promise<FulfilResult> {
     /*
      * The lesson.
      *
-     * No room url, no host url, no Whereby id: S5 owns the video room and S4
-     * deliberately creates no meeting link at all, so those columns stay null
-     * and the receipt carries no join line.
+     * No room url, no host url, no Whereby id, on purpose and NOT because
+     * nobody has got round to it. Creating a Whereby room is a network call,
+     * and a network call inside a transaction holds a database lock open for as
+     * long as somebody else's server feels like taking. Worse, the
+     * already-booked branch below deletes this very row, and a room created
+     * here would then be a real meeting at Whereby that no lesson points at.
+     *
+     * The room is acquired after COMMIT, by the hook at the bottom of this
+     * function, and healed on the lesson page if that hook never ran. See
+     * `src/lib/lessons/room.ts`.
      */
     const [session] = await tx
       .insert(lessonSessions)
@@ -523,6 +537,11 @@ export async function fulfilPayment(input: FulfilInput): Promise<FulfilResult> {
       amountMinor: grossMinor,
       provider: input.provider,
       manageUrl: `${siteUrl()}/account/bookings/${booking.reference}`,
+      /* Safe to build before the room exists: the url addresses OUR page, and
+         that page acquires the room itself the first time anybody opens it. A
+         receipt that had to wait for Whereby would be a receipt that never
+         arrives when Whereby is down. */
+      lessonUrl: lessonUrl(session.id),
       icsSequence: booking.icsSequence,
     };
 
@@ -535,6 +554,41 @@ export async function fulfilPayment(input: FulfilInput): Promise<FulfilResult> {
       notify,
     };
   });
+
+  /*
+   * COMMIT has happened. Only now is it safe to talk to Whereby.
+   *
+   * Three things make this the right place and this the right shape:
+   *
+   *  - It is ONE hook, not three. Stripe, PayHere and the simulated confirm all
+   *    come through this function, and a room created in each caller's own
+   *    `after()` would be the same code written three times, drifting.
+   *  - Only `created` reaches it. `already_fulfilled` deliberately carries no
+   *    `lessonSessionId`, so a replayed webhook cannot provision a second room
+   *    for a lesson that already has one. That is also why the lazy heal on the
+   *    lesson page is load bearing rather than a nicety: a replay is the one
+   *    path that can never get here.
+   *  - It is awaited rather than deferred, so the confirmation page and the
+   *    receipt that follow are describing a lesson whose room already exists.
+   *    The cost is bounded: `createRoom` carries its own 10 second timeout, and
+   *    with no WHEREBY_API_KEY it answers instantly with a simulated room.
+   *
+   * `ensureLessonRoom` is documented never to throw and it audits its own
+   * failures, so the catch is a second lock on the same door rather than error
+   * handling. Swallowing is the only correct behaviour here: the money is taken
+   * and the booking is committed, so throwing would roll nothing back and would
+   * only turn a good booking into a 500 and a provider retry of work already
+   * done.
+   */
+  if (result.status === "created") {
+    try {
+      await ensureLessonRoom(result.lessonSessionId);
+    } catch (error) {
+      console.error(`[fulfil] room provisioning failed for ${result.reference}:`, error);
+    }
+  }
+
+  return result;
 }
 
 /**

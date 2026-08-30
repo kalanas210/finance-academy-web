@@ -82,7 +82,29 @@ async function requestFacts(): Promise<RequestFacts> {
  * of the table is being able to answer questions later and a row that silently
  * never arrived is worse than one that arrived late.
  */
-export async function audit({
+export async function audit(input: AuditInput): Promise<void> {
+  try {
+    await auditOrThrow(input);
+  } catch (error) {
+    console.error("[audit] FAILED TO RECORD:", input.action, input.entityId ?? "-", error);
+  }
+}
+
+/**
+ * The same row, written so the caller finds out if it was not.
+ *
+ * `audit()` swallowing its own failures is right almost everywhere: a webhook
+ * that has already taken a student's money does not get to fail because a
+ * logging table was unreachable, and a cron job has nobody to report to anyway.
+ *
+ * It is wrong in exactly one place. When the audit row is the PERMISSION rather
+ * than a note about it, the swallow turns "this cannot happen without being
+ * recorded" into "this happens whether or not it was recorded". The recording
+ * player is that place: an admin watching a child's lesson is allowed to do so
+ * because the view is logged, so if the log cannot be written the view must not
+ * happen. Callers of this must refuse the operation when it rejects.
+ */
+export async function auditOrThrow({
   actorId,
   action,
   entityType,
@@ -91,20 +113,16 @@ export async function audit({
   request = "read-headers",
   db,
 }: AuditInput): Promise<void> {
-  try {
-    const handle = db ?? requireDb();
-    const facts = request === "read-headers" ? await requestFacts() : NO_REQUEST;
+  const handle = db ?? requireDb();
+  const facts = request === "read-headers" ? await requestFacts() : NO_REQUEST;
 
-    await handle.insert(auditLog).values({
-      actorId: actorId ?? null,
-      action,
-      entityType: entityType ?? null,
-      entityId: entityId ?? null,
-      detail: detail ?? null,
-      ipAddress: facts.ipAddress,
-      userAgent: facts.userAgent,
-    });
-  } catch (error) {
-    console.error("[audit] FAILED TO RECORD:", action, entityId ?? "-", error);
-  }
+  await handle.insert(auditLog).values({
+    actorId: actorId ?? null,
+    action,
+    entityType: entityType ?? null,
+    entityId: entityId ?? null,
+    detail: detail ?? null,
+    ipAddress: facts.ipAddress,
+    userAgent: facts.userAgent,
+  });
 }

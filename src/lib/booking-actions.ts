@@ -20,6 +20,12 @@ import {
   user as userTable,
 } from "@/lib/db/schema";
 import { sendBookingNotifications, siteUrl } from "@/lib/email";
+import {
+  discardLessonRoom,
+  ensureLessonRoom,
+  lessonUrl,
+  releaseLessonRoom,
+} from "@/lib/lessons/room";
 import { splitCommission } from "@/lib/money";
 import { getCurrentUser } from "@/lib/session";
 import { getStripe } from "@/lib/stripe";
@@ -51,6 +57,13 @@ import type { ActionState } from "@/lib/teacher-actions";
  * there is no refund API at all, so the money stays owed until a person sends
  * it, and none of the copy below tells a student their refund is on its way
  * when nobody has sent it.
+ *
+ * Fourth, every call to Whereby happens AFTER the transaction that decided the
+ * change has committed, never inside it. A cancellation releases the room, a
+ * reschedule discards the old one and asks for a new one, and all three helpers
+ * in `src/lib/lessons/room.ts` swallow their own failures. The database is the
+ * record of what happened to a lesson; a video provider being unreachable must
+ * not be able to undo it.
  */
 
 /** Every string this module reads from a form: trimmed and length-capped. */
@@ -145,6 +158,10 @@ async function notification(detail: BookingDetail): Promise<BookingNotification 
     amountMinor: booking.amountMinor ?? 0,
     provider: providerOf(detail),
     manageUrl: `${siteUrl()}/account/bookings/${booking.reference}`,
+    /* `lessonUrl` answers "" for a null id, which is exactly the legacy guest
+       row this function already guards against above, so the templates drop the
+       join link rather than pointing at "/lessons/". */
+    lessonUrl: lessonUrl(booking.lessonSessionId),
     icsSequence: booking.icsSequence,
   };
 }
@@ -348,9 +365,27 @@ export async function cancelBookingAction(
     }
   }
 
+  /*
+   * The video room, torn down in the same swallow-and-log style as the refund
+   * above and for the same reason: the cancellation is already committed, so a
+   * failure here is a job for a person and not an error to show the student.
+   *
+   * `releaseLessonRoom` nulls the two room urls BEFORE it calls Whereby, so
+   * even if the delete fails there is no live door left on a row that pages are
+   * still rendering. A student walking into a lesson that is not happening is
+   * the failure worth designing against; an orphan room at Whereby that nobody
+   * holds the address to expires on its own. It keeps the meeting id and room
+   * name on the row, because a lesson can be cancelled AFTER it ran and its
+   * recording still has to be findable when Whereby finishes uploading it.
+   */
+  if (booking.lessonSessionId) {
+    await releaseLessonRoom(booking.lessonSessionId, "cancelled");
+  }
+
   revalidatePath("/account/bookings");
   revalidatePath(`/account/bookings/${booking.reference}`);
   revalidatePath("/teacher/bookings");
+  if (booking.lessonSessionId) revalidatePath(`/lessons/${booking.lessonSessionId}`);
 
   const notify = await notification(detail);
   if (notify) {
@@ -466,6 +501,19 @@ export async function rescheduleBookingAction(
   const newEnd = new Date(slot.end);
   const previousStartsAt = booking.startsAt.toISOString();
 
+  /*
+   * Read BEFORE the transaction nulls it, because Whereby has no way to change
+   * a meeting's endDate. A moved lesson that kept its room would keep a door
+   * that closes fifteen minutes after the OLD end, which for a lesson moved
+   * later means a room that is already shut when the two of them arrive.
+   *
+   * The urls are cleared inside the transaction, so the new times and the shut
+   * doors land in one commit; the network delete happens after, when a failure
+   * can no longer roll anything back. `detail.session` is already loaded, so
+   * this costs no extra query.
+   */
+  const previousMeetingId = detail.session?.wherebyMeetingId ?? null;
+
   const db = requireDb();
 
   const moved = await db.transaction(async (tx) => {
@@ -507,6 +555,19 @@ export async function rescheduleBookingAction(
              booking, and they are as stale as the student's now. */
           teacherReminder24SentAt: null,
           teacherReminder1SentAt: null,
+          /* The doors are shut in the same statement as the new times, so no
+             moment exists where the row says "half past four" and hands out a
+             room built to close at half past three. Nulling `room_url` is also
+             what re-arms the compare-and-set in `ensureLessonRoom`, which
+             refuses to create a room for a row that already has one.
+
+             `whereby_meeting_id` and `whereby_room_name` are deliberately left
+             alone until the replacement overwrites them. They are the only keys
+             a Whereby webhook can be matched back to this lesson on, and
+             clearing them here would make any event still in flight for the old
+             room resolve to nothing. */
+          roomUrl: null,
+          hostRoomUrl: null,
         })
         .where(eq(lessonSessions.id, booking.lessonSessionId));
     }
@@ -535,9 +596,24 @@ export async function rescheduleBookingAction(
     };
   }
 
+  /*
+   * The old room is thrown away and a new one built for the new times. Both
+   * calls swallow their own failures: the lesson has moved either way, and the
+   * lesson page re-acquires a room on its next render, so the worst case is a
+   * student who opens the page early and reads "the room is not ready yet".
+   *
+   * Order matters. The discard first, so a Whereby rate limit cannot leave us
+   * having created the replacement and abandoned the original.
+   */
+  if (booking.lessonSessionId) {
+    await discardLessonRoom(previousMeetingId);
+    await ensureLessonRoom(booking.lessonSessionId);
+  }
+
   revalidatePath("/account/bookings");
   revalidatePath(`/account/bookings/${booking.reference}`);
   revalidatePath("/teacher/bookings");
+  if (booking.lessonSessionId) revalidatePath(`/lessons/${booking.lessonSessionId}`);
 
   const notify = await notification(detail);
   if (notify) {

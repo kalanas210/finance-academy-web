@@ -8,9 +8,13 @@ import { site } from "./site";
  * lesson to a third party's calendar service, and the only page that rendered
  * it is gone.
  *
- * S4 creates no meeting link at all. Whereby rooms arrive in S5, so this file
- * emits no LOCATION and no join line, rather than a placeholder somebody would
- * later have to notice was fake.
+ * The join link, from S5 on, is `joinUrl`, and it is always an absolute
+ * `/lessons/<id>` address on this site. There is no Meet link, no Zoom link and
+ * no Whereby room url in here on purpose: the room is created per lesson,
+ * released when a lesson is cancelled and rebuilt when one is moved, so a raw
+ * provider url written into somebody's calendar in August is a dead door in
+ * September. Our own page resolves the current room every time it is opened,
+ * and it is the only address that stays true for the life of the booking.
  */
 
 function stampUTC(iso: string) {
@@ -71,6 +75,14 @@ export type EventInput = {
   organiserName?: string;
   /** Defaults to site.email. Must remain a platform address. */
   organiserEmail?: string;
+  /**
+   * The absolute `/lessons/<id>` url, or omitted.
+   *
+   * Omitted for a legacy guest booking with no lesson session behind it, which
+   * is the only case that produces one. Never a provider url: see the note at
+   * the top of the file.
+   */
+  joinUrl?: string;
   /** bookings.ics_sequence. Incremented on reschedule so calendars UPDATE. */
   sequence?: number;
   /** REQUEST for a booking or a reschedule, CANCEL for a cancellation. */
@@ -101,8 +113,15 @@ export function buildIcs(e: EventInput) {
   const cancelled = method === "CANCEL";
   const alarmMinutes = e.alarmMinutes ?? 30;
 
-  /* No join line. S4 books the lesson and nothing more; the room is S5's. */
-  const description = [e.description, `Reference: ${e.reference}`].join("\n");
+  /* The join line goes in the description as well as in LOCATION, because the
+     two are read by different clients: Apple Calendar surfaces LOCATION as a
+     tappable "Join", while a plain-text agenda email from Outlook shows the
+     description and nothing else. */
+  const description = [
+    e.description,
+    ...(e.joinUrl ? [`Join your lesson: ${e.joinUrl}`] : []),
+    `Reference: ${e.reference}`,
+  ].join("\n");
 
   const lines = [
     "BEGIN:VCALENDAR",
@@ -119,6 +138,11 @@ export function buildIcs(e: EventInput) {
     `STATUS:${cancelled ? "CANCELLED" : "CONFIRMED"}`,
     `SUMMARY:${escapeIcs(e.title)}`,
     `DESCRIPTION:${escapeIcs(description)}`,
+    /* Pushed through the same `lines` array as everything else so `foldLine`
+       wraps it. A url is easily longer than the 75 octets RFC 5545 allows on a
+       content line, and one concatenated into the output unfolded produces a
+       file some clients reject outright. */
+    ...(e.joinUrl ? [`LOCATION:${escapeIcs(e.joinUrl)}`] : []),
     `ORGANIZER;CN=${escapeIcs(e.organiserName ?? site.name)}:mailto:${e.organiserEmail ?? site.email}`,
     `ATTENDEE;CN=${escapeIcs(e.attendeeName ?? "Student")};RSVP=TRUE:mailto:${e.attendeeEmail}`,
     /* A cancellation carries no reminder: there is nothing left to remind

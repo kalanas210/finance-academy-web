@@ -12,6 +12,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Notice, Panel, Row, Rows } from "@/components/ui/panel";
 import { isBookingReference } from "@/lib/booking/reference";
 import { bookingByReference } from "@/lib/booking-queries";
+import { lessonPath } from "@/lib/lessons/room";
 import { formatMinor } from "@/lib/money";
 import { requireUser } from "@/lib/session";
 
@@ -61,6 +62,11 @@ export default async function CheckoutConfirmedPage(props: {
     : null;
 
   const booked = detail?.booking ?? null;
+
+  /* "" when there is no lesson session behind the booking, which the templates
+     and this page both read as "leave the link out" rather than emitting a
+     "/lessons/" that goes nowhere. */
+  const lessonHref = lessonPath(detail?.session?.id);
 
   return (
     <>
@@ -133,13 +139,32 @@ export default async function CheckoutConfirmedPage(props: {
                     </Rows>
 
                     <div className="mt-6 flex flex-wrap gap-3">
-                      <ButtonLink href={`/account/bookings/${booked.reference}`}>
+                      {/* First, and the primary button, because it answers the
+                          question the reader actually has: where do I go when
+                          the lesson starts? `detail.session` is already loaded,
+                          so this adds no query, and the room itself is acquired
+                          by the lesson page rather than here. */}
+                      {lessonHref ? (
+                        <ButtonLink href={lessonHref}>Open the lesson room</ButtonLink>
+                      ) : null}
+                      <ButtonLink
+                        href={`/account/bookings/${booked.reference}`}
+                        variant={lessonHref ? "outline" : "primary"}
+                      >
                         Manage this booking
                       </ButtonLink>
                       <ButtonLink href="/account/bookings" variant="outline">
                         All your bookings
                       </ButtonLink>
                     </div>
+
+                    {lessonHref ? (
+                      <p className="mt-5 text-[0.85rem] leading-relaxed text-ink-500">
+                        The lesson runs on that page, in your browser. Nothing to install and no
+                        other link to keep. The room opens shortly before the start, and the lesson
+                        is recorded.
+                      </p>
+                    ) : null}
                   </Panel>
 
                   <Notice tone="info" icon={Mail} title="Your receipt">

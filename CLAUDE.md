@@ -410,11 +410,11 @@ Three things S2 leaves for the client:
   checkout re-validation deliberately runs the same generator the student saw
   rather than a cheaper hand-rolled check. Do not re-derive either rule
   anywhere; the pages render their answers.
-- **S4 creates no meeting room and the receipt carries no join line.** The
-  `.ics` attachment has no `LOCATION` and `lesson_sessions.room_url` is left
-  null, because Whereby is S5. When S5 adds the join link, both the email copy
-  and the `.ics` need it, and `bookings.ics_sequence` must be bumped on any
-  already-sent booking or every calendar will ignore the update.
+- **S4 created no meeting room and its receipts carried no join line.**
+  Superseded by S5, which added both, but the consequence outlived it:
+  `bookings.ics_sequence` must be bumped on any booking whose invitation was
+  sent before the `.ics` gained a `LOCATION`, or every calendar will ignore the
+  update. See the S5 section below.
 - **Typecheck with `npm run typecheck`, not bare `tsc --noEmit`.** Route and
   page type helpers are generated into `.next`, so `next typegen` has to run
   first. A stale production `.next/types` sitting beside the dev server's live
@@ -441,6 +441,105 @@ Three things S4 leaves for the client:
   many teachers, none of whom offers a discovery call, and `site.tutor` is
   still rendered by `/about` and `/contact`. No booking code reads it any more.
   This is a copy pass, not a code fix, and it needs the client.
+
+## What S5 built, and what it constrains
+
+- **`ensureLessonRoom` in `src/lib/lessons/room.ts` is the only code in the repo
+  that creates a Whereby room**, and `src/lib/whereby.ts` is the only code that
+  talks to Whereby at all. One room per `lesson_sessions` row, however many
+  bookings sit on it, which is the shape S7's group seats need. Two callers:
+  `fulfilPayment` after its transaction commits, and the lesson page on every
+  render. The concurrency guard is a compare-and-set,
+  `.where(and(eq(id), isNull(wherebyMeetingId)))`; the loser of a race deletes
+  the room it just made rather than overwriting the winner's columns, because
+  two rooms for one lesson is a teacher and a student sitting in separate calls.
+- **Never call Whereby inside a database transaction.** Room creation is network
+  IO with a ten second timeout, and the `lesson_sessions` row it belongs to can
+  still be deleted by the transaction that created it. It happens after COMMIT,
+  its failure is logged and swallowed (the money is already taken; throwing
+  would only turn a good booking into a 500 and a provider retry), and the
+  lesson page heals a missing room the next time anybody opens it. **That lazy
+  heal is load bearing, not a nicety:** a replayed webhook returns
+  `already_fulfilled`, which carries no `lessonSessionId` and therefore can
+  never reach the post-commit hook.
+- **`/lessons/<id>` is the only join address this platform issues.** No email,
+  no `.ics` and no page ever carries a Whereby url. Rooms are released on
+  cancellation and rebuilt on a reschedule (Whereby cannot move a meeting's
+  `endDate`), so a provider url in somebody's inbox is a dead door within a
+  week. `lessonPath` and `lessonUrl` in `src/lib/lessons/room.ts` are the two
+  builders; both answer `""` for a null session id, and every caller reads that
+  as "leave the link out" rather than emitting a `/lessons/` that goes nowhere.
+- **The page decides which door each viewer gets, and an admin never gets one.**
+  Teacher to `hostRoomUrl` and 60 minutes early, student to `roomUrl` and 15
+  minutes early, admin to no join url at all: an adult silently entering a
+  child's lesson is not a moderation feature. An admin's access to what happened
+  is the recording, through the audited player.
+- **A student blocked by the consent gate never has a room url computed**, let
+  alone rendered. The three refusals are copied verbatim from
+  `src/lib/booking/checkout.ts` so a 13-15 student reads the same sentence here
+  as at checkout, and `canBook` asks for approval positively: do not simplify it
+  to `!isRestricted`, because a null `consentStatus` must fail.
+- **Recordings live in Whereby's store and we keep no copy.** An admin plays one
+  through `/api/admin/recordings/<sessionId>`, which fetches a short-lived
+  access link at the moment they press play, writes a `lesson.recording_viewed`
+  audit row **before** redirecting, and never stores, caches or logs the url. A
+  view that was not logged must not happen. `RECORDING_RETENTION_DAYS` in
+  `src/lib/whereby.ts` is the single definition of the 30 days; `deleteAfter` is
+  stamped when the room is created rather than waiting for a recording webhook
+  that may never arrive.
+- **The two scheduled jobs run in process, from `src/instrumentation.ts`.** This
+  is a long-lived Node process on a VPS, not Vercel, so there is no platform
+  cron: `node-cron` runs reminders every five minutes and the retention sweep at
+  03:17 UTC. `/api/cron/reminders` and `/api/cron/retention` are the same work
+  behind a `CRON_SECRET` bearer token, for the day the box runs more than one
+  worker; both answer 404 when the secret is unset, and `DISABLE_CRON=1` turns
+  the in-process scheduler off. **Reminders stamp before they send**, so a
+  concurrent run loses the claim rather than sending twice. A lost reminder is
+  the better failure.
+- **Attendance is serialised by `pg_advisory_xact_lock` per session**, not by a
+  unique index, and that is why S5 needed no migration at all. Joins and leaves
+  arrive out of order and more than once; the lock is what stops a duplicate
+  delivery and a genuine second interval interleaving into two half-written
+  rows. Do not add a unique index on `(lesson_session_id, client_id)` without
+  reading `src/lib/lessons/attendance.ts` first: the schema's own comment says
+  one row per join interval, and a client id can legitimately repeat.
+- **`isSimulatedRoom(wherebyMeetingId)` is how every surface detects the keyless
+  fallback**, exactly like `payhereConfigured()`. With no `WHEREBY_API_KEY`,
+  `createRoom` returns a labelled simulated room on the reserved `.invalid`
+  domain, so it can never be framed or resolved. The lesson page renders a
+  placeholder card, the admin list shows a muted "Simulated room" pill, and the
+  `/lessons/<id>` link is still correct and still sent.
+- **Every S5 audit call from a cron job, the webhook or `ensureLessonRoom`
+  passes `request: "none"`.** `audit()` defaults to reading `headers()`, which
+  throws outside a request scope and is swallowed by audit's own catch, so the
+  row is silently lost. The one exception is the recording player route, which
+  must capture the admin's ip and user agent and therefore uses the default.
+
+Four things S5 leaves for the client:
+
+- **Nothing ever sets `lesson_sessions.status` to `live`.** The retention sweep
+  is the only writer of `completed`, derived from `ends_at` plus the 15 minute
+  room grace. A live status would have to come from the attendance webhook, and
+  a lesson reading "in progress" while `WHEREBY_WEBHOOK_SECRET` is missing is
+  worse than no status at all.
+- **`bookings.ics_sequence` must be bumped on every already-sent booking**
+  before re-issuing a `.ics` that now carries a `LOCATION`. A calendar client
+  treats a re-sent invitation with the same UID and the same sequence as a
+  duplicate and ignores it, so existing bookings keep a calendar entry with no
+  join line until somebody runs that update. New bookings and every reschedule
+  are fine, because a reschedule already bumps it.
+- **A keyless install treats a skipped email as sent and keeps the stamp**, for
+  reminders and for the missing-recording alert. With no `RESEND_API_KEY`,
+  `sendEmail` prints the body and reports success; not stamping would re-send
+  the same reminder every five minutes forever. The same install also registers
+  every finished lesson as "missing a recording", because a simulated room
+  records nothing. Both states are visible on `/api/status`.
+- **A reminder more than 30 minutes late is dropped rather than sent late.**
+  `CATCH_UP_MINUTES` in `src/lib/lessons/reminders.ts`. After an outage that
+  spanned a lesson's 24 hour mark, that reminder is simply not sent, which beats
+  telling somebody at 09:50 about a lesson at 10:00 and calling it a day's
+  notice. One constant to widen if the client would rather have it late than not
+  at all.
 
 ## Local development
 
