@@ -1,0 +1,31 @@
+# Template for the OVHcloud VPS. Copy this file (or edit it in place) and
+# replace the placeholder domain before the first `docker compose --profile
+# production up -d`. See LAUNCH.md's deployment section for the full runbook.
+#
+# Caddy requests and renews the certificate for whatever domain is written
+# here automatically, over ports 80 and 443, the moment it can reach the
+# internet on both and DNS for the domain already points at this box. Nothing
+# else needs configuring for TLS: no certbot container, no renewal cron.
+#
+# If Cloudflare proxying (the orange cloud) is on for this domain, Cloudflare
+# is the client Caddy sees for every request, not the visitor's own browser.
+# Caddy's automatic HTTPS still works either way, and `cf-ipcountry` (the
+# header GEO_COUNTRY_HEADER reads) is set by Cloudflare on requests it proxies
+# regardless of whether the connection between Cloudflare and this box is
+# itself HTTPS or plain HTTP, so nothing below needs to special-case it.
+
+your-domain.example {
+	# Everything goes to the app container, by its compose service name. No
+	# path is carved out for static assets: the Next.js standalone server
+	# already serves `/_next/static/*` and `public/` itself (see the
+	# Dockerfile's COPY steps), so a second static file server here would be
+	# a second copy of a job one process already does.
+	reverse_proxy app:3000
+
+	# Caddy's own access log, inside the container. `docker compose logs -f
+	# caddy` reads it without this, but a file survives a container restart
+	# and is where an OVHcloud-side log shipper would point.
+	log {
+		output file /data/access.log
+	}
+}

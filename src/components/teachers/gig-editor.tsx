@@ -1,9 +1,9 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Check, Info, Loader2, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { CalendarClock, Check, Info, Loader2, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { Field, Select, TextArea, TextInput } from "@/components/booking/fields";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Empty, Notice, Panel, Pill } from "@/components/ui/panel";
 import { Reveal } from "@/components/ui/reveal";
 import { formatCurrency } from "@/lib/money";
@@ -308,6 +308,16 @@ export function GigEditor({
                     >
                       <Pencil className="size-4" /> Edit
                     </Button>
+
+                    {gig.type === "group" ? (
+                      <ButtonLink
+                        href={`/teacher/gigs/${gig.id}/occurrences`}
+                        variant="outline"
+                        size="sm"
+                      >
+                        <CalendarClock className="size-4" /> Schedule classes
+                      </ButtonLink>
+                    ) : null}
 
                     {confirmDelete === gig.id ? (
                       <form action={deleteGigAction} className="flex flex-wrap items-center gap-3">

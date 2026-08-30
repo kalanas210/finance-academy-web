@@ -435,3 +435,31 @@ export async function adminLessonCounts(): Promise<AdminLessonCounts> {
     held: held[0]?.n ?? 0,
   };
 }
+
+/* ────────────────────────────────────────────────────────────────────────────
+   One number for the admin dashboard
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Sessions still ahead of us, of any kind: one-to-one or a group occurrence,
+ * sold out or not yet holding a single seat.
+ *
+ * Deliberately `starts_at >= now()` rather than `adminLessonCounts().upcoming`'s
+ * `ends_at >= now()`: that count is right for the lessons LIST, where a session
+ * mid-lesson still belongs on the "upcoming" filter view, but the dashboard
+ * tile is answering a different question ("how much is still ahead of us"),
+ * and a lesson already under way is not ahead of anything. Two readers, two
+ * honest answers, rather than a second definition of "upcoming" masquerading
+ * as the first one.
+ */
+export async function upcomingSessionsCount(): Promise<number> {
+  const db = getDb();
+  if (!db) return 0;
+
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(lessonSessions)
+    .where(and(gte(lessonSessions.startsAt, new Date()), ne(lessonSessions.status, "cancelled")));
+
+  return row?.n ?? 0;
+}

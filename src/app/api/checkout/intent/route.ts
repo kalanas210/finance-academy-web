@@ -2,24 +2,30 @@ import { NextResponse } from "next/server";
 
 import type { CheckoutErrorResponse } from "@/lib/booking/api-types";
 import { startCheckout } from "@/lib/booking/checkout";
+import { startGroupCheckout } from "@/lib/booking/group-checkout";
 import { getRegion } from "@/lib/region-server";
 import { getCurrentUser } from "@/lib/session";
+import { isUuid } from "@/lib/teacher-queries";
 
 export const dynamic = "force-dynamic";
 
 /**
  * POST /api/checkout/intent
  *
- * A thin wrapper over `startCheckout`. Everything that decides money, slots
- * and permission lives in that module; this handler only reads the request,
- * resolves the region from the STUDENT's own cookies and headers, and maps a
- * refusal onto a status code.
+ * A thin wrapper over `startCheckout` (one-to-one) or `startGroupCheckout`
+ * (S7 groups, a seat of an already-scheduled occurrence). Everything that
+ * decides money, slots and permission lives in one of those two modules; this
+ * handler only reads the request, resolves the region from the STUDENT's own
+ * cookies and headers, decides which of the two to call, and maps a refusal
+ * onto a status code.
  *
- * The body is deliberately tiny: a gig id, an instant, a time zone and an
- * optional note. There is no amount, no currency, no teacher and no region in
- * it, and adding one later would be a security regression rather than a
- * feature. The region is read here, on this request, because a webhook cannot
- * read it at all and would stamp every row `global` if it tried.
+ * The body carries exactly one of `startISO` (one-to-one, an instant the
+ * availability endpoint offered) or `lessonSessionId` (a group seat, an
+ * occurrence the teacher already scheduled). There is no amount, no currency,
+ * no teacher and no region in it either way, and adding one later would be a
+ * security regression rather than a feature. The region is read here, on
+ * this request, because a webhook cannot read it at all and would stamp
+ * every row `global` if it tried.
  */
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -60,10 +66,31 @@ export async function POST(request: Request) {
 
   const gigId = readString(body, "gigId").trim();
   const startISO = readString(body, "startISO").trim();
+  const lessonSessionId = readString(body, "lessonSessionId").trim();
   const timezone = readString(body, "timezone").trim();
   const note = readString(body, "note");
 
-  if (!gigId || !startISO || Number.isNaN(Date.parse(startISO))) {
+  /* S7 groups: a seat booking sends `lessonSessionId` instead of `startISO`,
+     because a group occurrence's time is whatever the teacher scheduled
+     rather than a start picked out of a freshly generated grid. Exactly one
+     of the two branches below runs. */
+  const isGroupSeat = lessonSessionId.length > 0;
+
+  if (!gigId || !timezone) {
+    return refuse(
+      { error: "bad_request", message: "Please choose a lesson and a time before continuing." },
+      400,
+    );
+  }
+
+  if (isGroupSeat) {
+    if (!isUuid(lessonSessionId)) {
+      return refuse(
+        { error: "bad_request", message: "Please choose a class time before continuing." },
+        400,
+      );
+    }
+  } else if (!startISO || Number.isNaN(Date.parse(startISO))) {
     return refuse(
       {
         error: "bad_request",
@@ -74,16 +101,25 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await startCheckout({
-      user,
-      gigId,
-      startISO,
-      timezone,
-      /* Resolved once, here, on the student's own request. `startCheckout`
-         freezes it onto the hold and nothing downstream re-detects it. */
-      region: await getRegion(),
-      note: note || undefined,
-    });
+    const result = isGroupSeat
+      ? await startGroupCheckout({
+          user,
+          lessonSessionId,
+          timezone,
+          /* Resolved once, here, on the student's own request. Frozen onto
+             the hold and never re-detected downstream, same as the
+             one-to-one path. */
+          region: await getRegion(),
+          note: note || undefined,
+        })
+      : await startCheckout({
+          user,
+          gigId,
+          startISO,
+          timezone,
+          region: await getRegion(),
+          note: note || undefined,
+        });
 
     if (!result.ok) {
       return refuse({ error: result.error, message: result.message }, result.httpStatus);

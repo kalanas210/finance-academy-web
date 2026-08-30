@@ -1,9 +1,16 @@
-# Going live: Whereby, PayHere, and the files on disk
+# Going live: every integration, one Part at a time
 
 Everything on this site works with no keys at all. What changes when the keys go
 in is that things become real rather than clearly labelled stand-ins: the payment
 charges a card instead of simulating one, and the lesson opens a video room
 instead of a placeholder card that says there is no video provider configured.
+
+Eight Parts, each self-contained: Whereby, PayHere, the files verification
+documents live in, chat and custom plans (nothing to configure), Postgres,
+Stripe, Resend, and PayPal. Read the ones you need; each one says up front
+what it needs and what happens without it. For what changes specifically when
+this goes into production, rather than how to obtain a key in the first
+place, see `LAUNCH.md`.
 
 Check what is currently wired up at any time:
 
@@ -555,3 +562,309 @@ No keys needed for any of this.
 With no `RESEND_API_KEY`, every email in this part prints to the terminal
 instead of being sent, and reports itself as sent. That is the same keyless
 behaviour as the rest of the app.
+
+---
+
+## Part 5 — Postgres (the database everything else sits on)
+
+Every other Part in this document assumes a database is already there. This
+one is out of order on purpose: Whereby and PayHere are the parts a client
+actually configures by hand, and Postgres is the one piece of infrastructure
+that already works the moment you run `docker compose up -d`, so it never
+needed a Part of its own until this session added a second host to compare it
+against in people's heads. It is not a sign anything was missing before.
+
+There is nothing to sign up for. This is plain, self-hosted **PostgreSQL 16**,
+not a managed database service: no Supabase project, no connection-pooler
+dashboard, no separate billing relationship with a database vendor. It runs
+from the same `docker-compose.yml` the app itself deploys from, in one
+service named `db`.
+
+### 1. Start it locally
+
+```bash
+docker compose up -d          # postgres on localhost:5432, named volume lemon-pgdata
+npm run db:migrate            # apply every migration under drizzle/
+```
+
+`DATABASE_URL` in `.env.local` already points at it:
+
+```bash
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/lemon
+```
+
+Those credentials are development-only defaults baked into
+`docker-compose.yml`, not a production password. See the callout below.
+
+### 2. Know the four migration commands
+
+| Command | Does |
+| --- | --- |
+| `npm run db:generate` | reads `src/lib/db/schema.ts`, writes a new file under `drizzle/` |
+| `npm run db:migrate` | applies every migration not yet applied, in order |
+| `npm run db:push` | pushes the schema straight at the database, skipping migration files. Development only, never against a database holding anything you would miss. |
+| `npm run db:studio` | opens Drizzle's own browser UI against whatever `DATABASE_URL` points at |
+
+Never hand-edit a file already committed under `drizzle/`. A migration that
+has run against any database, including your own laptop's, is history; the
+fix for a mistake in one is a new migration that corrects it, exactly like
+any other schema change.
+
+### 3. Test it
+
+```bash
+curl http://localhost:3000/api/status
+```
+
+The `database` block should read `configured: true` and `reachable: true`.
+`reachable` runs a real `select 1` against the connection rather than only
+checking that the environment variable exists, so a container that has not
+finished starting yet reports `configured: true, reachable: false` instead of
+a false all-clear.
+
+### 4. Moving off a single VPS later
+
+If the platform ever outgrows one server, or a managed Postgres becomes worth
+the cost, only `DATABASE_URL` changes: point it at whatever host runs
+Postgres 16 and run `npm run db:migrate` against it once. Nothing in the
+application code addresses the database by hostname, port or credentials
+anywhere except through that one connection string.
+
+> **This is the same backup Part 3 above already covers for the teacher
+> documents, not a separate thing to set up.** `pg_dump` is one half of that
+> nightly pair, and Part 3's own callout already explains why a database dump
+> alone is not enough: it copies rows, not the files those rows point at.
+> `LAUNCH.md` turns this into the actual nightly cron entry on the VPS,
+> alongside the `POSTGRES_PASSWORD` this compose file's own comments already
+> flag as a default that must not reach production unchanged.
+
+---
+
+## Part 6 — Stripe (card payments, and the fallback that carries LKR too)
+
+Stripe is what New Zealand, Australia and the rest of the world check out
+through, in NZD, AUD or USD. It is also the fallback for Sri Lanka: with no
+`PAYHERE_MERCHANT_ID` / `PAYHERE_MERCHANT_SECRET` set, LKR checkout runs
+through Stripe instead of PayHere, rather than falling all the way to the
+simulated path.
+
+You need three values: a secret key, a publishable key, and a webhook signing
+secret.
+
+### 1. Get the API keys
+
+1. Open <https://dashboard.stripe.com> and sign in to, or create, the account
+   that will take the payments. Stay in **test mode** while you set this up;
+   the toggle lives in the left sidebar.
+2. **Developers → API keys.**
+3. Copy the **Secret key** (`sk_test_...`) and the **Publishable key**
+   (`pk_test_...`).
+
+The secret key is a server secret and never reaches the browser. The
+publishable key is safe to publish, and this codebase never even reads it
+from a client component directly: it travels inside the checkout intent
+response the server already builds, the same way Whereby's api key never
+reaches the browser while the room url it produces deliberately does.
+
+### 2. Register the webhook, and read this bit twice
+
+A booking is created **only** by `/api/stripe/webhook`, never by the
+browser's own success callback. That is what closes the lost-booking bug this
+rebuild exists to fix, and it means a secret key with no webhook secret can
+charge a real card and never turn it into a lesson.
+
+1. **Developers → Webhooks → Add endpoint.**
+2. URL: `https://<your domain>/api/stripe/webhook`
+3. Subscribe it to, at minimum:
+   - `payment_intent.succeeded`
+   - `charge.refunded`
+4. Copy the **Signing secret** (`whsec_...`).
+
+### 3. Put them in `.env.local`
+
+```bash
+STRIPE_SECRET_KEY=sk_test_...
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+```
+
+### 4. Test it locally, with Stripe's own CLI
+
+Stripe's webhook cannot reach `localhost` any more than PayHere's
+`notify_url` can, but Stripe ships a tool that solves this with no tunnel at
+all:
+
+```bash
+stripe listen --forward-to localhost:3000/api/stripe/webhook
+```
+
+This prints its own `whsec_...` the moment it starts. Use that one locally
+rather than the dashboard's, and leave the terminal running while you test.
+
+1. `curl http://localhost:3000/api/status`. The `stripe` block should read
+   `configured: true`, `webhookConfigured: true`.
+2. Book a lesson in a non-Sri-Lanka region and pay with Stripe's own test
+   card, `4242 4242 4242 4242`, any future expiry date, any 3-digit CVC.
+3. Expect the `stripe listen` terminal to print the event, the booking to
+   appear in `/account/bookings`, and the server console to log the
+   fulfilment.
+
+### 5. Going live later
+
+Toggle out of test mode in the dashboard, repeat steps 1 to 3 for the live
+keys and a live webhook endpoint, and swap all three values. No code changes;
+`stripeMode()` reports whichever pair is present.
+
+> **The webhook secret is the whole ballgame, and this document already said
+> so once, in "Before taking real money" above.** It is worth repeating in
+> the Part someone actually reads while wiring Stripe up: `/api/status`
+> reports the secret key and the webhook secret separately for exactly this
+> reason, and the gap between the two being configured is the gap between
+> "this works" and "this takes money and creates nothing."
+
+---
+
+## Part 7 — Resend (transactional email)
+
+Every email this platform sends, the welcome message, parental consent,
+booking confirmations and reminders, custom-plan notifications, payout
+notices, goes through Resend. Unset, nothing breaks: `sendEmail` prints the
+message to the server console instead of sending it, and reports success,
+which is how a parental consent link gets read in local development with no
+real inbox involved at all.
+
+### 1. Get the API key
+
+1. Open <https://resend.com> and sign in, or create an account.
+2. **API Keys → Create API Key.** Full access is fine for a single-app
+   account; restrict it to sending only if the account will ever hold more
+   than this one project's key.
+3. Copy the key. It is shown once.
+
+### 2. Verify the sending domain before `EMAIL_FROM` works
+
+**This is the part that catches people.** Resend lets you send from its own
+placeholder address, `onboarding@resend.dev`, the moment the key exists, with
+no setup at all, and that address can reach real inboxes while you are
+testing. The moment `EMAIL_FROM` names your own domain
+(`hello@lemonlearning.co.nz`), Resend refuses to send from it until that
+domain is verified:
+
+1. **Domains → Add Domain**, enter the sending domain.
+2. Add the DNS records it shows (SPF, DKIM, and a DMARC record if you want
+   one) with whoever hosts that domain's DNS.
+3. Wait for the dashboard to mark the domain verified. This can take minutes,
+   or longer depending on the DNS host's propagation.
+
+Until it verifies, leave `EMAIL_FROM` unset, or pointed at the `resend.dev`
+address. A booking confirmation "sent" from an unverified domain does not
+queue, retry, or wait: Resend's API call fails outright, and this codebase
+logs that failure on the server rather than pretending the email went out.
+
+### 3. Put them in `.env.local`
+
+```bash
+RESEND_API_KEY=re_...
+EMAIL_FROM="Lemon Learning <hello@lemonlearning.co.nz>"
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+```
+
+`NEXT_PUBLIC_SITE_URL` is not a Resend setting, but every link an email
+carries (a consent link, a lesson join link, a payout notice) is built from
+it, and a relative URL does nothing useful inside an email client.
+
+### 4. Test it
+
+`/api/status` does not carry a Resend block by name; the honest check is to
+trigger one of the emails and watch what happens.
+
+1. Sign up an account with a date of birth that lands between 13 and 15. The
+   parental consent email should arrive at the address given at signup, from
+   `EMAIL_FROM`, within a few seconds.
+2. With `RESEND_API_KEY` unset, the same signup instead prints the whole
+   email, consent link included, to the terminal running `npm run dev`. That
+   is expected, not a failure: it is how local development reads a consent
+   link with no inbox involved.
+
+---
+
+## Part 8 — PayPal (the second button, for everywhere except Sri Lanka)
+
+PayPal appears beside the Stripe payment form for New Zealand, Australia and
+the rest of the world. It never appears for Sri Lanka: that region checks out
+through PayHere, or Stripe as the LKR fallback, and `paypalAvailableFor()`
+refuses `lk` before it even looks at whether PayPal is configured. **Render
+nothing unless both `NEXT_PUBLIC_PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`
+are set**; with either missing, checkout looks and behaves exactly as it did
+before this Part existed.
+
+You need three values: a client id, a client secret, and a webhook id.
+
+### 1. Create a sandbox app
+
+1. Open <https://developer.paypal.com> and sign in with, or create, the
+   business account that will receive the payments.
+2. **Apps & Credentials**, with **Sandbox** selected at the top, not Live.
+3. **Create App**, give it a name, and open it.
+4. Copy the **Client ID** and the **Secret**.
+
+The client id is genuinely public: the PayPal SDK script needs it in the
+browser to render the button at all, and it travels through
+`NEXT_PUBLIC_PAYPAL_CLIENT_ID` exactly as its name says. The secret never
+leaves the server. `paypalConfigured()` requires both before anything
+renders, so a client id with no secret cannot mint the token a capture needs
+and is not treated as "configured" either.
+
+### 2. Register the webhook, and the one thing that works differently here
+
+Stripe and Whereby verify their webhooks with a local secret comparison.
+PayPal does not: there is no shared secret to hash against, and verifying a
+PayPal webhook means calling PayPal's own verification endpoint with the
+signed headers and the webhook id, over the network, on every delivery. That
+is a real difference in this codebase's `verifyPaypalWebhook`, not just a
+different dashboard screen to click through.
+
+1. In the same sandbox app, scroll to **Webhooks → Add Webhook**.
+2. URL: `https://<your domain>/api/paypal/webhook`
+3. Subscribe it to, at minimum:
+   - `PAYMENT.CAPTURE.COMPLETED`
+   - `PAYMENT.CAPTURE.REFUNDED`
+4. Copy the **Webhook ID** it shows. It is an id, not a secret string.
+
+### 3. Put them in `.env.local`
+
+```bash
+NEXT_PUBLIC_PAYPAL_CLIENT_ID=
+PAYPAL_CLIENT_SECRET=
+PAYPAL_WEBHOOK_ID=
+PAYPAL_MODE=sandbox
+```
+
+### 4. Pay with a sandbox account
+
+1. **Sandbox → Accounts** in the developer dashboard lists a personal
+   (buyer) account PayPal created automatically, with its own sandbox email
+   and password.
+2. Book a lesson in a non-Sri-Lanka region. The PayPal button should appear
+   beside the Stripe card form.
+3. Click it, log in with the sandbox buyer account, and approve the payment.
+4. Expect the booking to appear exactly as a Stripe test payment would:
+   through `fulfilPayment`, the same server-side path every provider uses,
+   never a parallel writer.
+
+### 5. Going live later
+
+Switch the toggle at the top of **Apps & Credentials** from Sandbox to Live,
+create or reuse a live app, repeat steps 1 to 3 for the live client id,
+secret and webhook, and set `PAYPAL_MODE=live`. A PayPal Live app needs the
+business account itself verified before it can accept real payments; if the
+dashboard says the account is not yet eligible, that is PayPal's own
+verification queue, not a setting anywhere in this codebase.
+
+> **A capture is money moving, exactly like Stripe's automatic-capture
+> PaymentIntents.** PayPal's Orders v2 capture call settles the payment in
+> the same request that reports success, so there is no "refuse before the
+> money moves" available here either. If a captured seat turns out to belong
+> to a class that filled up in the seconds since checkout started, the fix is
+> the same shape as Stripe's: refund it immediately afterward, and never
+> leave it uncounted and unrefunded.

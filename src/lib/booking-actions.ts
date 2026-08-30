@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 
 import { refundOutlook } from "@/components/bookings/booking-list";
 import { audit } from "@/lib/audit";
@@ -27,6 +27,7 @@ import {
   releaseLessonRoom,
 } from "@/lib/lessons/room";
 import { splitCommission } from "@/lib/money";
+import { refundPaypalCapture } from "@/lib/paypal";
 import { getCurrentUser } from "@/lib/session";
 import { getStripe } from "@/lib/stripe";
 import { profileForUser } from "@/lib/teacher-queries";
@@ -168,10 +169,7 @@ async function notification(detail: BookingDetail): Promise<BookingNotification 
 
 /** What actually took the money, falling back to the hold's frozen choice. */
 function providerOf(detail: BookingDetail): BookingNotification["provider"] {
-  const provider = detail.payment?.provider ?? detail.hold?.provider ?? "manual";
-  /* `paypal` is in the payment enum for S7 and is not a checkout provider this
-     session can produce, so it reads as manual rather than widening the type. */
-  return provider === "paypal" ? "manual" : provider;
+  return detail.payment?.provider ?? detail.hold?.provider ?? "manual";
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -241,16 +239,48 @@ export async function cancelBookingAction(
       .where(and(eq(bookings.id, booking.id), eq(bookings.status, "confirmed")))
       .returning({ id: bookings.id });
 
-    if (!row) return false;
+    if (!row) return null;
 
-    /* One booking per session in S4, because only one-to-one gigs are bookable.
-       When S7 opens group seats this has to become "cancel the session only
-       once its last seat is gone", and the seat rows are what will say so. */
+    /*
+     * One booking per session for a one-to-one lesson, but a group occurrence's
+     * session is shared by every seat sold on it (S7). Cancelling this seat must
+     * not cancel the class, or tear down the Whereby room, out from under
+     * students who are still confirmed on the same session: it only does that
+     * once THIS was the last live seat.
+     *
+     * `SELECT ... FOR UPDATE` on the session row first, so two students
+     * cancelling their seats within the same instant serialise rather than both
+     * reading "one other seat left" and neither ending the session. Whichever
+     * transaction commits first is counted by the second's `COUNT`, exactly the
+     * same lock-then-count shape `fulfilPayment` uses to sell seats.
+     */
+    let sessionEnded = false;
     if (booking.lessonSessionId) {
       await tx
-        .update(lessonSessions)
-        .set({ status: "cancelled" })
-        .where(eq(lessonSessions.id, booking.lessonSessionId));
+        .select({ id: lessonSessions.id })
+        .from(lessonSessions)
+        .where(eq(lessonSessions.id, booking.lessonSessionId))
+        .for("update");
+
+      const [{ n: remainingSeats }] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(bookings)
+        .where(
+          and(
+            eq(bookings.lessonSessionId, booking.lessonSessionId),
+            ne(bookings.status, "cancelled"),
+            ne(bookings.id, booking.id),
+          ),
+        );
+
+      sessionEnded = remainingSeats === 0;
+
+      if (sessionEnded) {
+        await tx
+          .update(lessonSessions)
+          .set({ status: "cancelled" })
+          .where(eq(lessonSessions.id, booking.lessonSessionId));
+      }
     }
 
     /* Sets the expiry to now as well as the status, which is what actually
@@ -295,11 +325,15 @@ export async function cancelBookingAction(
         forfeitMinor: outcome.forfeitMinor,
         currency: booking.currency,
         cancellationReason: reason || null,
+        /* Present for every group seat cancellation, absent for a one-to-one
+           booking (which has nothing to disagree about): whether this seat
+           leaving is what ended the class, or just thinned it. */
+        ...(booking.lessonSessionId ? { sessionEnded } : {}),
       },
       db: tx,
     });
 
-    return true;
+    return { sessionEnded };
   });
 
   if (!cancelled) {
@@ -366,6 +400,47 @@ export async function cancelBookingAction(
   }
 
   /*
+   * PayPal, and only for a FULL refund of what remains.
+   *
+   * `refundPaypalCapture` (src/lib/paypal.ts) refunds a capture in full: it
+   * was built for the one case S7 actually needs it for, an occurrence that
+   * filled up mid-payment, which is always a full refund of that one seat's
+   * charge. The cancellation policy can produce a genuinely PARTIAL amount
+   * (the teacher waiving only part of a late-cancellation forfeit), and
+   * asking PayPal's refund API for less than the full remaining balance is a
+   * different call this codebase does not make yet. Rather than silently
+   * refunding the wrong amount, a partial case here is left exactly like
+   * PayHere: recorded, and a person finishes it by hand from the same report.
+   *
+   * Same idempotency shape as Stripe's: `PayPal-Request-Id` inside
+   * `refundPaypalCapture` is keyed to the capture id, so a retried submission
+   * or a double delivery of this action cannot refund the same lesson twice.
+   */
+  if (
+    provider === "paypal" &&
+    outcome.refundMinor > 0 &&
+    charge?.providerPaymentId &&
+    charge.status === "paid"
+  ) {
+    const remaining = Math.max(0, charge.amountMinor - charge.refundedMinor);
+
+    if (outcome.refundMinor >= remaining && remaining > 0) {
+      try {
+        await refundPaypalCapture(charge.providerPaymentId);
+      } catch (error) {
+        console.error(
+          `[booking] PayPal refund failed for ${booking.reference}; ${outcome.refundMinor} minor units are still owed.`,
+          error,
+        );
+      }
+    } else if (remaining > 0) {
+      console.error(
+        `[booking] ${booking.reference} owes a PARTIAL PayPal refund (${outcome.refundMinor} of ${remaining} minor units), which is not automated. It needs a person.`,
+      );
+    }
+  }
+
+  /*
    * The video room, torn down in the same swallow-and-log style as the refund
    * above and for the same reason: the cancellation is already committed, so a
    * failure here is a job for a person and not an error to show the student.
@@ -377,8 +452,13 @@ export async function cancelBookingAction(
    * holds the address to expires on its own. It keeps the meeting id and room
    * name on the row, because a lesson can be cancelled AFTER it ran and its
    * recording still has to be findable when Whereby finishes uploading it.
+   *
+   * Gated on `cancelled.sessionEnded`: for a group seat with other confirmed
+   * seats still on the same session, the transaction above deliberately left
+   * `lesson_sessions` alone, and tearing down the room here would delete the
+   * meeting every remaining seat-holder is still supposed to join.
    */
-  if (booking.lessonSessionId) {
+  if (booking.lessonSessionId && cancelled.sessionEnded) {
     await releaseLessonRoom(booking.lessonSessionId, "cancelled");
   }
 
@@ -458,6 +538,40 @@ export async function rescheduleBookingAction(
     };
   }
 
+  const db = requireDb();
+
+  /*
+   * A group occurrence's session is shared by every seat sold on it (S7).
+   * Moving it is a class-wide decision - it changes the time for every other
+   * confirmed seat-holder too, none of whom consented to this form submission
+   * - so one seat-holder rescheduling their own booking is refused outright
+   * rather than silently dragging everyone else's lesson along with it.
+   *
+   * Checked here, before the grid is even built, so the student is not walked
+   * through picking a new time only to be refused at the end. Re-checked
+   * (under lock) inside the transaction below, since a seat could be sold
+   * between this read and that write.
+   */
+  if (booking.lessonSessionId) {
+    const [{ n: otherSeats }] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(bookings)
+      .where(
+        and(
+          eq(bookings.lessonSessionId, booking.lessonSessionId),
+          ne(bookings.status, "cancelled"),
+          ne(bookings.id, booking.id),
+        ),
+      );
+
+    if (otherSeats > 0) {
+      return {
+        error:
+          "This is a shared class with other students booked in, so it cannot be moved from a single seat. Ask your teacher to reschedule the class for everyone.",
+      };
+    }
+  }
+
   const bookedMinutes = Math.round(
     (booking.endsAt.getTime() - booking.startsAt.getTime()) / 60_000,
   );
@@ -514,13 +628,45 @@ export async function rescheduleBookingAction(
    */
   const previousMeetingId = detail.session?.wherebyMeetingId ?? null;
 
-  const db = requireDb();
-
   const moved = await db.transaction(async (tx) => {
     /*
-     * First, because it is the only statement here that can fail on a race, and
-     * everything after it is bookkeeping that only makes sense once the slot is
-     * ours.
+     * The authoritative re-check of the shared-session refusal above, done
+     * first and under lock so it settles before anything is written: a seat
+     * could have been sold on this occurrence in the moment between that read
+     * and this transaction opening. Locking here (rather than only counting)
+     * means a concurrent seat purchase either lands before this reads the
+     * count (and this refuses) or waits behind this transaction entirely
+     * (and sees the still-current time once it proceeds) - never a torn state
+     * where both believe they acted on the same known set of seats.
+     *
+     * Nothing has been written yet at this point, so returning early here
+     * needs no rollback: the transaction commits with zero statements issued.
+     */
+    if (booking.lessonSessionId) {
+      await tx
+        .select({ id: lessonSessions.id })
+        .from(lessonSessions)
+        .where(eq(lessonSessions.id, booking.lessonSessionId))
+        .for("update");
+
+      const [{ n: otherSeats }] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(bookings)
+        .where(
+          and(
+            eq(bookings.lessonSessionId, booking.lessonSessionId),
+            ne(bookings.status, "cancelled"),
+            ne(bookings.id, booking.id),
+          ),
+        );
+
+      if (otherSeats > 0) return "shared" as const;
+    }
+
+    /*
+     * Otherwise, because it is the only statement here that can fail on a
+     * race, and everything after it is bookkeeping that only makes sense once
+     * the slot is ours.
      *
      * `moveHold` swallows the unique violation and answers false, which leaves
      * this transaction in Postgres' aborted state. Nothing else is issued after
@@ -589,6 +735,13 @@ export async function rescheduleBookingAction(
 
     return true;
   });
+
+  if (moved === "shared") {
+    return {
+      error:
+        "This is a shared class with other students booked in, so it cannot be moved from a single seat. Ask your teacher to reschedule the class for everyone.",
+    };
+  }
 
   if (!moved) {
     return {

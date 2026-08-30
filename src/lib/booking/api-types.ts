@@ -24,13 +24,15 @@ import type { Currency, RegionId } from "@/lib/regions";
 /**
  * How a checkout is being paid for.
  *
- * A subset of the database's `payment_provider` enum: `paypal` is a later
- * session and never reaches these types. `manual` is a genuinely free lesson
- * (a gig priced 0 in the booking's currency) and `simulated` is the labelled
- * keyless mode, where the same server-side rows are written and no money
- * moves.
+ * Exactly the database's `payment_provider` enum. `paypal` landed in S7: a
+ * second button beside Stripe for every region except `lk`, never a provider
+ * `providerFor` itself chooses (see `checkout.ts`), so a hold's own `provider`
+ * column is still always `stripe` even when the student ends up paying with
+ * PayPal. `manual` is a genuinely free lesson (a gig priced 0 in the booking's
+ * currency) and `simulated` is the labelled keyless mode, where the same
+ * server-side rows are written and no money moves.
  */
-export type CheckoutProvider = "stripe" | "payhere" | "simulated" | "manual";
+export type CheckoutProvider = "stripe" | "payhere" | "paypal" | "simulated" | "manual";
 
 /* ── GET /api/gigs/[gigId]/availability ─────────────────────────────────── */
 
@@ -52,12 +54,54 @@ export type AvailabilityResponse = {
   generatedAt: string;
 };
 
+/* ── GET /api/gigs/[gigId]/occurrences ───────────────────────────────────── */
+
+/**
+ * One scheduled occurrence of a group gig, as the seat-booking UI sees it.
+ *
+ * `seatsRemaining` and `full` are a courtesy, not the authoritative capacity
+ * guard: they can be a few seconds stale under concurrent bookings, and the
+ * guard that actually decides whether a payment creates a booking is a
+ * row-locked count inside `fulfilPayment`. This is what disables a full
+ * occurrence's button before a student ever reaches checkout, which is a
+ * kindness, not a security boundary.
+ */
+export type GroupOccurrenceSummary = {
+  lessonSessionId: string;
+  /** ISO UTC. */
+  startsAt: string;
+  /** ISO UTC. */
+  endsAt: string;
+  seatCapacity: number;
+  seatsRemaining: number;
+  full: boolean;
+};
+
+export type GroupOccurrencesResponse = {
+  occurrences: GroupOccurrenceSummary[];
+};
+
 /* ── POST /api/checkout/intent ──────────────────────────────────────────── */
 
 export type CheckoutIntentRequest = {
   gigId: string;
-  /** Must be one of the starts the availability endpoint offered. */
-  startISO: string;
+  /**
+   * Must be one of the starts the availability endpoint offered.
+   *
+   * Required for a one-to-one booking. Omitted for a group seat booking,
+   * which sends `lessonSessionId` instead: a group occurrence's time is
+   * whatever the teacher scheduled, not a start picked out of a freshly
+   * generated grid.
+   */
+  startISO?: string;
+  /**
+   * S7 groups. The occurrence's `lesson_sessions` id, from
+   * `GET /api/gigs/[gigId]/occurrences`. Present only for a group seat
+   * booking, and mutually exclusive with `startISO`: exactly one of the two
+   * is set, and which one decides whether `/api/checkout/intent` calls
+   * `startCheckout` or `startGroupCheckout`.
+   */
+  lessonSessionId?: string;
   /** The student's IANA zone. Stamped onto the booking for receipts. */
   timezone: string;
   /** Optional note to the teacher. Capped at 500 characters server-side. */
@@ -100,6 +144,26 @@ export type SimulatedCheckoutPayload = {
 };
 
 /**
+ * PayPal is additive, never exclusive: unlike Stripe/PayHere/simulated, this
+ * payload can appear ALONGSIDE `stripe`, as a second way to pay the very same
+ * hold. `provider` therefore stays `"stripe"` when this is present; it is
+ * never itself the value of `provider`, because `providerFor` (checkout.ts)
+ * never chooses PayPal, it only offers it beside whatever it did choose.
+ */
+export type PayPalCheckoutPayload = {
+  /**
+   * `NEXT_PUBLIC_PAYPAL_CLIENT_ID`, echoed back rather than read a second
+   * time from the browser's own copy of the env var, so the SDK is always
+   * mounted with the exact id the server used to decide PayPal is on offer.
+   */
+  clientId: string;
+  /** Always equal to the intent's own `currency`. The SDK needs it up front
+      to render its button; the actual figure is set server-side when the
+      order is created, from the hold, never from anything the SDK computes. */
+  currency: string;
+};
+
+/**
  * What a successful intent hands back.
  *
  * Exactly one of `stripe`, `payhere` and `simulated` is populated, chosen by
@@ -107,6 +171,11 @@ export type SimulatedCheckoutPayload = {
  * `provider: "manual"` and the `simulated` payload filled in, because the free
  * case confirms through the same endpoint and needs the same one button; the
  * two are told apart by `provider`, never by which payload is present.
+ *
+ * `paypal` is the one exception to "exactly one": it rides beside `stripe`
+ * when PayPal is on offer for the hold's region (never `lk`, and never at all
+ * with the env vars unset), so a student sees two ways to pay one hold rather
+ * than being asked to choose a provider up front.
  */
 export type CheckoutIntentResponse = {
   reference: string;
@@ -128,6 +197,7 @@ export type CheckoutIntentResponse = {
   stripe?: StripeCheckoutPayload;
   payhere?: PayHereCheckoutPayload;
   simulated?: SimulatedCheckoutPayload;
+  paypal?: PayPalCheckoutPayload;
 };
 
 export type CheckoutErrorCode =
@@ -186,6 +256,36 @@ export type CheckoutStatusResponse = {
   /** Reader-facing. Sentence case, no em dashes. Always populated. */
   message: string;
 };
+
+/* ── POST /api/paypal/create, POST /api/paypal/capture ──────────────────── */
+
+/**
+ * The PayPal button's `createOrder` calls this with nothing but the
+ * reference: the amount and currency it charges come from the hold on the
+ * server, never from the browser, exactly like every other money-affecting
+ * call in this flow.
+ */
+export type PayPalCreateOrderRequest = { reference: string };
+export type PayPalCreateOrderResponse = { orderId: string };
+
+/** The button's `onApprove` calls this with the order id PayPal handed back
+    after the buyer approved. Everything else is looked up server-side from
+    the order itself. */
+export type PayPalCaptureRequest = { orderId: string };
+
+/**
+ * `ok: true` means `fulfilPayment` reached `created` or `already_fulfilled`,
+ * so the reader is sent on to the same `/checkout/confirmed/<reference>`
+ * waiting page every other provider uses. `ok: false` covers both "PayPal
+ * itself would not settle the payment" and "the payment settled but the
+ * booking was refused", which is why the message is written to cover both:
+ * the reader cannot tell which happened from this response alone, and the
+ * confirmed page is what actually answers that question from the server's
+ * own rows.
+ */
+export type PayPalCaptureResponse =
+  | { ok: true; reference: string }
+  | { ok: false; message: string };
 
 /* ── What the emails need. Built by fulfilment, consumed by email.ts. ────── */
 

@@ -85,6 +85,22 @@ export type TakeHoldInput = {
   offerId?: string | null;
   /** Defaults to HOLD_TTL_MINUTES. */
   ttlMinutes?: number;
+  /**
+   * S7 groups. Defaults to true (an ordinary exclusive slot hold, byte for
+   * byte what every hold before S7 was). `false` takes a group SEAT hold
+   * instead: it falls outside `booking_holds_slot_uidx` entirely, so any
+   * number of students can hold seats of the same (teacher, instant) at once,
+   * and it is `lessonSessionId` rather than the unique slot index that says
+   * which occurrence it belongs to.
+   */
+  exclusive?: boolean;
+  /**
+   * Required when `exclusive` is false: the occurrence's existing
+   * `lesson_sessions` id, created up front when the teacher scheduled it
+   * (`src/lib/booking/groups.ts`). Never set when `exclusive` is true or
+   * absent, exactly like `offerId` is null on an ordinary checkout.
+   */
+  lessonSessionId?: string;
 };
 
 export type TakeHoldResult =
@@ -211,71 +227,160 @@ export async function takeHold(input: TakeHoldInput): Promise<TakeHoldResult> {
      collide about as often as never, but "about as often as never" is not a
      reason to lose a booking when one more draw costs a millisecond. The slot
      index cannot raise here, since that conflict is what the upsert handles. */
+  const isSeatHold = input.exclusive === false;
+
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const [row] = await db
-        .insert(bookingHolds)
-        .values({
-          reference: bookingReference(),
-          gigId: input.gigId,
-          teacherProfileId: input.teacherProfileId,
-          studentId: input.studentId,
-          status: "pending",
-          startsAt: input.startsAt,
-          endsAt: input.endsAt,
-          durationMinutes: input.durationMinutes,
-          timezone: input.timezone,
-          region: input.region,
-          currency: input.currency,
-          amountMinor: input.amountMinor,
-          commissionMinor: input.commissionMinor,
-          provider: input.provider,
-          note,
-          offerId: input.offerId ?? null,
-          expiresAt,
-        })
-        .onConflictDoUpdate({
-          target: [bookingHolds.teacherProfileId, bookingHolds.startsAt],
-          set: {
-            reference: sql`excluded.reference`,
-            gigId: sql`excluded.gig_id`,
-            studentId: sql`excluded.student_id`,
-            endsAt: sql`excluded.ends_at`,
-            durationMinutes: sql`excluded.duration_minutes`,
-            timezone: sql`excluded.timezone`,
-            region: sql`excluded.region`,
-            currency: sql`excluded.currency`,
-            amountMinor: sql`excluded.amount_minor`,
-            commissionMinor: sql`excluded.commission_minor`,
-            provider: sql`excluded.provider`,
-            note: sql`excluded.note`,
-            /* Taken over, not carried across. The previous holder's plan is not
-               this holder's, and a stale offer id here would attach one
-               student's session to another student's payment. `excluded` is the
-               row this statement proposed, so an ordinary checkout taking a
-               lapsed offer hold over correctly writes null. */
-            offerId: sql`excluded.offer_id`,
-            expiresAt: sql`excluded.expires_at`,
-            /* The previous holder's payment intent and booking are not this
-               holder's. Carrying either across would attach one student's
-               money to another student's lesson. */
-            providerRef: null,
-            bookingId: null,
-            status: "pending",
-            consumedAt: null,
-            updatedAt: sql`now()`,
-          },
-          /* The whole guard, in one predicate. A consumed hold has been paid
-             for and is never taken over. A hold whose expiry is still ahead
-             belongs to somebody who is mid-checkout. Anything else is fair
-             game, including a hold released by a cancellation, which sets its
-             expiry to now precisely so the slot becomes bookable again. */
-          setWhere: sql`${bookingHolds.status} <> 'consumed' and ${bookingHolds.expiresAt} <= now()`,
-        })
-        .returning();
+      const [row] = isSeatHold
+        ? /*
+           * S7 groups. A seat hold is an INSERT that may legitimately sit
+           * alongside other live rows on the same (teacher, instant): the
+           * exclusivity index does not apply to it at all (`exclusive = false`
+           * falls outside `booking_holds_slot_uidx`'s partial predicate), and
+           * capacity is enforced elsewhere, inside `fulfilPayment`'s row-locked
+           * count, not here. What this statement still has to stop is the SAME
+           * student taking two live seats of the SAME occurrence, which is
+           * exactly what `booking_holds_seat_uidx` on
+           * (teacher_profile_id, starts_at, student_id) does, with a takeover
+           * predicate identical in spirit to the exclusive branch below: a
+           * seat hold that lapsed and was never turned into a booking can be
+           * retaken by the same student re-entering checkout.
+           */
+          await db
+            .insert(bookingHolds)
+            .values({
+              reference: bookingReference(),
+              gigId: input.gigId,
+              teacherProfileId: input.teacherProfileId,
+              studentId: input.studentId,
+              status: "pending",
+              startsAt: input.startsAt,
+              endsAt: input.endsAt,
+              durationMinutes: input.durationMinutes,
+              timezone: input.timezone,
+              region: input.region,
+              currency: input.currency,
+              amountMinor: input.amountMinor,
+              commissionMinor: input.commissionMinor,
+              provider: input.provider,
+              note,
+              offerId: null,
+              exclusive: false,
+              lessonSessionId: input.lessonSessionId,
+              expiresAt,
+            })
+            .onConflictDoUpdate({
+              target: [
+                bookingHolds.teacherProfileId,
+                bookingHolds.startsAt,
+                bookingHolds.studentId,
+              ],
+              /* Postgres requires a partial unique index's own WHERE clause to
+                 be repeated as the inference predicate, or it will not use the
+                 index to resolve the conflict at all. */
+              targetWhere: sql`${bookingHolds.exclusive} = false`,
+              set: {
+                reference: sql`excluded.reference`,
+                gigId: sql`excluded.gig_id`,
+                endsAt: sql`excluded.ends_at`,
+                durationMinutes: sql`excluded.duration_minutes`,
+                timezone: sql`excluded.timezone`,
+                region: sql`excluded.region`,
+                currency: sql`excluded.currency`,
+                amountMinor: sql`excluded.amount_minor`,
+                commissionMinor: sql`excluded.commission_minor`,
+                provider: sql`excluded.provider`,
+                note: sql`excluded.note`,
+                lessonSessionId: sql`excluded.lesson_session_id`,
+                expiresAt: sql`excluded.expires_at`,
+                providerRef: null,
+                bookingId: null,
+                status: "pending",
+                consumedAt: null,
+                updatedAt: sql`now()`,
+              },
+              setWhere: sql`${bookingHolds.status} <> 'consumed' and ${bookingHolds.expiresAt} <= now()`,
+            })
+            .returning()
+        : await db
+            .insert(bookingHolds)
+            .values({
+              reference: bookingReference(),
+              gigId: input.gigId,
+              teacherProfileId: input.teacherProfileId,
+              studentId: input.studentId,
+              status: "pending",
+              startsAt: input.startsAt,
+              endsAt: input.endsAt,
+              durationMinutes: input.durationMinutes,
+              timezone: input.timezone,
+              region: input.region,
+              currency: input.currency,
+              amountMinor: input.amountMinor,
+              commissionMinor: input.commissionMinor,
+              provider: input.provider,
+              note,
+              offerId: input.offerId ?? null,
+              /* Every one-to-one hold is exclusive, which is also the column
+                 default: writing it explicitly here is housekeeping, and it
+                 never actually changes what an ordinary checkout would have
+                 gotten anyway. */
+              exclusive: true,
+              lessonSessionId: null,
+              expiresAt,
+            })
+            .onConflictDoUpdate({
+              target: [bookingHolds.teacherProfileId, bookingHolds.startsAt],
+              /* S7: the slot index is now partial (`WHERE exclusive = true`),
+                 so the inference predicate has to say so, on top of the
+                 takeover predicate below. Without this, Postgres cannot tell
+                 which unique index this ON CONFLICT is even talking about. */
+              targetWhere: sql`${bookingHolds.exclusive} = true`,
+              set: {
+                reference: sql`excluded.reference`,
+                gigId: sql`excluded.gig_id`,
+                studentId: sql`excluded.student_id`,
+                endsAt: sql`excluded.ends_at`,
+                durationMinutes: sql`excluded.duration_minutes`,
+                timezone: sql`excluded.timezone`,
+                region: sql`excluded.region`,
+                currency: sql`excluded.currency`,
+                amountMinor: sql`excluded.amount_minor`,
+                commissionMinor: sql`excluded.commission_minor`,
+                provider: sql`excluded.provider`,
+                note: sql`excluded.note`,
+                /* Taken over, not carried across. The previous holder's plan is not
+                   this holder's, and a stale offer id here would attach one
+                   student's session to another student's payment. `excluded` is the
+                   row this statement proposed, so an ordinary checkout taking a
+                   lapsed offer hold over correctly writes null. */
+                offerId: sql`excluded.offer_id`,
+                /* Housekeeping, matching the values() side: never actually
+                   changes value for a one-to-one row, since `excluded.exclusive`
+                   is always true on this branch. */
+                exclusive: sql`excluded.exclusive`,
+                expiresAt: sql`excluded.expires_at`,
+                /* The previous holder's payment intent and booking are not this
+                   holder's. Carrying either across would attach one student's
+                   money to another student's lesson. */
+                providerRef: null,
+                bookingId: null,
+                status: "pending",
+                consumedAt: null,
+                updatedAt: sql`now()`,
+              },
+              /* The whole guard, in one predicate. A consumed hold has been paid
+                 for and is never taken over. A hold whose expiry is still ahead
+                 belongs to somebody who is mid-checkout. Anything else is fair
+                 game, including a hold released by a cancellation, which sets its
+                 expiry to now precisely so the slot becomes bookable again. */
+              setWhere: sql`${bookingHolds.status} <> 'consumed' and ${bookingHolds.expiresAt} <= now()`,
+            })
+            .returning();
 
       /* No row means the action predicate matched nothing: someone else holds
-         this instant, or has already paid for it. */
+         this instant (or this occurrence's seat, for a seat hold), or has
+         already paid for it. */
       return row ? { ok: true, hold: row, reused: false } : { ok: false, reason: "slot_taken" };
     } catch (error) {
       if (attempt === 0 && isUniqueViolation(error)) continue;

@@ -16,6 +16,7 @@
     "check:slots": "tsx --conditions=react-server scripts/check-slots.ts"
   },
   "dependencies": {
+    "@paypal/react-paypal-js": "^10.4.0",
     "@stripe/react-stripe-js": "^6.8.2",
     "@stripe/stripe-js": "^9.14.0",
     "better-auth": "^1.7.2",

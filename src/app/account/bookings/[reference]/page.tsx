@@ -352,10 +352,7 @@ export default async function BookingDetailPage({
 
 /** What actually took the money, falling back to the hold's frozen choice. */
 function providerOf(detail: BookingDetail): CheckoutProvider {
-  const provider = detail.payment?.provider ?? detail.hold?.provider ?? "manual";
-  /* `paypal` sits in the payment enum for S7 and cannot be produced by this
-     session's checkout, so it reads as manual rather than widening the type. */
-  return provider === "paypal" ? "manual" : provider;
+  return detail.payment?.provider ?? detail.hold?.provider ?? "manual";
 }
 
 function providerLabel(provider: CheckoutProvider): string {
@@ -364,6 +361,8 @@ function providerLabel(provider: CheckoutProvider): string {
       return "Card payment";
     case "payhere":
       return "PayHere";
+    case "paypal":
+      return "PayPal";
     case "simulated":
       return "Simulated payment, no money moved";
     default:
@@ -409,6 +408,9 @@ function refundStanding(provider: CheckoutProvider, refundedMinor: number): stri
   }
   if (provider === "stripe") {
     return "No refund has been recorded on this booking yet. Anything owed back goes to the card you paid with, and card refunds usually take 5 to 10 working days to show up.";
+  }
+  if (provider === "paypal") {
+    return "No refund has been recorded on this booking yet. Anything owed back goes to your PayPal account, and PayPal refunds usually show up within a few days.";
   }
   return "No money was taken for this booking, so there is nothing to send back.";
 }

@@ -6,7 +6,7 @@ import { fulfilPayment, recordRefund } from "@/lib/booking/fulfil";
 import { fulfilOfferPayment, offerHoldsFor } from "@/lib/booking/offer-fulfil";
 import { sendBookingNotifications } from "@/lib/email";
 import type { Currency } from "@/lib/regions";
-import { stripeWebhookConfigured, verifyStripeEvent } from "@/lib/stripe";
+import { getStripe, stripeWebhookConfigured, verifyStripeEvent } from "@/lib/stripe";
 
 export const dynamic = "force-dynamic";
 
@@ -189,10 +189,48 @@ async function handlePaymentIntentSucceeded(
     return;
   }
 
+  /*
+   * S7 groups, one reason gets an automatic refund rather than joining the
+   * manual queue below: an occurrence that filled up in the seconds between
+   * this checkout starting and this webhook landing is nobody's fault and
+   * nothing a human decision improves, unlike every other rejection reason.
+   *
+   * This app's PaymentIntents use automatic capture (no `capture_method`
+   * override), so the charge has already settled by the time this event
+   * fires; there is no "refuse before the money moves" available here. The
+   * refund is synchronous, in the webhook handler itself, with an
+   * idempotency key derived from the reference so a replayed event refunds
+   * once rather than twice. Failure is logged and swallowed, exactly like the
+   * existing cancellation refund in `src/lib/booking-actions.ts`: this
+   * handler must still answer 200, because a retry cannot make a taken seat
+   * free, and the payment row with no booking behind it is still the queue a
+   * human can fall back to.
+   */
+  if (result.reason === "occurrence_full") {
+    const stripe = getStripe();
+    if (stripe) {
+      try {
+        await stripe.refunds.create(
+          { payment_intent: intent.id, metadata: { reference } },
+          { idempotencyKey: `refund-occurrence-full-${reference}` },
+        );
+        console.error(
+          `[stripe] fulfilment rejected occurrence_full for ${reference}; payment ${intent.id} refunded automatically.`,
+        );
+      } catch (error) {
+        console.error(
+          `[stripe] occurrence_full refund FAILED for ${reference} (payment ${intent.id}); needs a human.`,
+          error,
+        );
+      }
+    }
+  }
+
   /* Terminal. The money moved, the payment row exists with no booking behind
-     it, and it needs refunding by hand. Answering 200 stops Stripe retrying a
-     condition a retry cannot fix; the audit row and the log are how a person
-     finds out. */
+     it, and it needs refunding by hand (unless the occurrence_full branch
+     above already refunded it automatically). Answering 200 stops Stripe
+     retrying a condition a retry cannot fix; the audit row and the log are
+     how a person finds out. */
   console.error(
     `[stripe] fulfilment rejected for ${reference}: ${result.reason}. Payment ${intent.id} needs refunding.`,
   );

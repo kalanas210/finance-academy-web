@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 
 import type { BookingNotification, CheckoutProvider } from "@/lib/booking/api-types";
 import {
@@ -104,7 +104,8 @@ export type FulfilRejection =
   | "amount_mismatch"
   | "currency_mismatch"
   | "gig_missing"
-  | "student_missing";
+  | "student_missing"
+  | "occurrence_full";
 
 export type FulfilResult =
   | {
@@ -406,16 +407,62 @@ export async function fulfilPayment(input: FulfilInput): Promise<FulfilResult> {
      * function, and healed on the lesson page if that hook never ran. See
      * `src/lib/lessons/room.ts`.
      */
-    const [session] = await tx
-      .insert(lessonSessions)
-      .values({
-        teacherProfileId: hold.teacherProfileId,
-        gigId: hold.gigId,
-        status: "scheduled",
-        startsAt: hold.startsAt,
-        endsAt: hold.endsAt,
-      })
-      .returning({ id: lessonSessions.id });
+    let sessionId: string;
+
+    if (hold.lessonSessionId) {
+      /* A group seat. The occurrence's row already exists (the teacher created
+         it when they scheduled it, see src/lib/booking/groups.ts), so it is
+         locked and reused rather than inserted fresh. `.for("update")` is what
+         makes the seat count below correct under concurrent purchases: two
+         webhook deliveries for two different seats of the same occurrence
+         serialise on this SELECT, so the second one always counts a total that
+         already includes the first. */
+      const [occurrence] = await tx
+        .select({
+          id: lessonSessions.id,
+          gigId: lessonSessions.gigId,
+          status: lessonSessions.status,
+        })
+        .from(lessonSessions)
+        .where(eq(lessonSessions.id, hold.lessonSessionId))
+        .for("update");
+
+      if (!occurrence || occurrence.status === "cancelled") {
+        await unclaimHold(tx, input.reference);
+        return reject("gig_missing");
+      }
+
+      const [gigRow] = await tx
+        .select({ seatCapacity: gigs.seatCapacity })
+        .from(gigs)
+        .where(eq(gigs.id, occurrence.gigId ?? hold.gigId))
+        .limit(1);
+      const capacity = gigRow?.seatCapacity ?? 0;
+
+      const [{ n: takenSeats }] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(bookings)
+        .where(and(eq(bookings.lessonSessionId, occurrence.id), ne(bookings.status, "cancelled")));
+
+      if (takenSeats >= capacity) {
+        await unclaimHold(tx, input.reference);
+        return reject("occurrence_full");
+      }
+
+      sessionId = occurrence.id;
+    } else {
+      const [session] = await tx
+        .insert(lessonSessions)
+        .values({
+          teacherProfileId: hold.teacherProfileId,
+          gigId: hold.gigId,
+          status: "scheduled",
+          startsAt: hold.startsAt,
+          endsAt: hold.endsAt,
+        })
+        .returning({ id: lessonSessions.id });
+      sessionId = session.id;
+    }
 
     /* Money copied from the hold, never recomputed from a gig row that may have
        been edited since, and never taken from the provider's message. */
@@ -428,7 +475,7 @@ export async function fulfilPayment(input: FulfilInput): Promise<FulfilResult> {
         studentId: hold.studentId,
         gigId: hold.gigId,
         teacherProfileId: hold.teacherProfileId,
-        lessonSessionId: session.id,
+        lessonSessionId: sessionId,
         status: "confirmed",
         startsAt: hold.startsAt,
         endsAt: hold.endsAt,
@@ -446,10 +493,17 @@ export async function fulfilPayment(input: FulfilInput): Promise<FulfilResult> {
       .returning();
 
     if (!booking) {
-      /* The reference already has a booking, so the session written moments ago
-         belongs to nothing. Remove it rather than leaving an orphan on the
-         teacher's schedule. */
-      await tx.delete(lessonSessions).where(eq(lessonSessions.id, session.id));
+      /* The reference already has a booking, so an earlier delivery already did
+         this work. A one-to-one session written moments ago belongs to nothing
+         and is removed rather than left as an orphan on the teacher's schedule.
+         A GROUP SEAT's session is different and must survive: `sessionId` there
+         is a pre-existing occurrence that other students' bookings already
+         depend on. Deleting it here on a replayed webhook for one seat would
+         delete the Whereby room and the session out from under every other
+         seat on that occurrence. */
+      if (!hold.lessonSessionId) {
+        await tx.delete(lessonSessions).where(eq(lessonSessions.id, sessionId));
+      }
 
       const [existingBooking] = await tx
         .select({ id: bookings.id })
@@ -520,7 +574,7 @@ export async function fulfilPayment(input: FulfilInput): Promise<FulfilResult> {
     const notify: BookingNotification = {
       reference: booking.reference,
       bookingId: booking.id,
-      lessonSessionId: session.id,
+      lessonSessionId: sessionId,
       studentName: student.name,
       studentEmail: student.email,
       teacherName: context.teacherName,
@@ -541,7 +595,7 @@ export async function fulfilPayment(input: FulfilInput): Promise<FulfilResult> {
          that page acquires the room itself the first time anybody opens it. A
          receipt that had to wait for Whereby would be a receipt that never
          arrives when Whereby is down. */
-      lessonUrl: lessonUrl(session.id),
+      lessonUrl: lessonUrl(sessionId),
       icsSequence: booking.icsSequence,
     };
 
@@ -549,7 +603,7 @@ export async function fulfilPayment(input: FulfilInput): Promise<FulfilResult> {
       status: "created",
       reference: booking.reference,
       bookingId: booking.id,
-      lessonSessionId: session.id,
+      lessonSessionId: sessionId,
       paymentId,
       notify,
     };

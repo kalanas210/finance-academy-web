@@ -16,6 +16,7 @@ import type { Slot } from "@/lib/booking/slots";
 import { isValidTimezone } from "@/lib/booking/timezones";
 import { OrderSummary, formatDayLabel, formatTimeRange, formatZoneCaption } from "./order-summary";
 import { PayHerePayment } from "./payhere-payment";
+import { PayPalPayment } from "./paypal-payment";
 import { SimulatedPayment } from "./simulated-payment";
 import { SlotPicker } from "./slot-picker";
 import { StripePayment } from "./stripe-payment";
@@ -525,22 +526,40 @@ function remainingMs(expiresAt: string): number {
 }
 
 /**
- * The right form for the provider the SERVER chose.
+ * The right form for the provider the SERVER chose, plus PayPal beside it.
  *
  * The provider is frozen onto the reservation at intent time and read back
- * here; the browser never picks one. Exactly one payload is populated, and
- * `provider` is what says which, never the presence of a payload: a genuinely
- * free lesson comes back as `manual` carrying the simulated payload, because
- * it confirms through the same endpoint and needs the same single button.
+ * here; the browser never picks one. Every payload except `paypal` is
+ * mutually exclusive with the others, and `provider` is what says which,
+ * never the presence of a payload: a genuinely free lesson comes back as
+ * `manual` carrying the simulated payload, because it confirms through the
+ * same endpoint and needs the same single button.
+ *
+ * `paypal` is different on purpose: it rides ALONGSIDE `stripe` rather than
+ * replacing it, so a student sees the card form and a PayPal button for the
+ * very same hold, and pays with whichever they reach for. It is absent
+ * entirely, and nothing below renders for it, whenever the region is `lk` or
+ * the PayPal env vars are unset, which keeps this screen looking and
+ * behaving exactly as it did before PayPal existed for anyone who has not
+ * configured it.
  */
 function PaymentPanel({ intent }: { intent: CheckoutIntentResponse }) {
   if (intent.provider === "stripe" && intent.stripe) {
     return (
-      <StripePayment
-        payload={intent.stripe}
-        reference={intent.reference}
-        amountLabel={intent.amountLabel}
-      />
+      <div>
+        <StripePayment
+          payload={intent.stripe}
+          reference={intent.reference}
+          amountLabel={intent.amountLabel}
+        />
+        {intent.paypal ? (
+          <PayPalPayment
+            payload={intent.paypal}
+            reference={intent.reference}
+            amountLabel={intent.amountLabel}
+          />
+        ) : null}
+      </div>
     );
   }
 

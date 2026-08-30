@@ -1,11 +1,21 @@
-# Local Postgres for Lemon Learning.
+# Local Postgres for Lemon Learning, and (S7) the full production stack for
+# the OVHcloud VPS in the same file, kept behind a Compose profile so neither
+# changes the other's behaviour.
 #
-#   docker compose up -d      start the database
-#   docker compose logs -f db  follow it
-#   docker compose down       stop it (the named volume keeps the data)
+#   docker compose up -d                     start just the database (unchanged
+#                                             from every session before S7)
+#   docker compose logs -f db                follow it
+#   docker compose down                      stop it (the named volume keeps the data)
 #
-# The same file runs on the OVHcloud VPS at deploy time, so keep it plain: no
-# Compose features that only exist on a developer machine, and no secrets.
+#   docker compose --profile production up -d --build
+#                                             the VPS: db + app + Caddy, all three
+#
+# `db`, `app` and `caddy` are declared in the SAME file on purpose (CLAUDE.md's
+# own Stack section: "the deploy target ... running the same compose file").
+# `app` and `caddy` sit behind `profiles: ["production"]` specifically so a
+# developer's plain `docker compose up -d` keeps meaning exactly what it always
+# meant: start the database, nothing else. See LAUNCH.md for the full runbook
+# (building the image, running migrations, the Caddyfile, backups).
 #
 # The credentials below are local-only defaults. On the VPS, POSTGRES_PASSWORD
 # MUST be set in the environment: the `:-postgres` fallback exists so a fresh
@@ -38,5 +48,100 @@ services:
       timeout: 5s
       retries: 12
 
+  # ── S7: the app, VPS only ──────────────────────────────────────────────
+  # Built from the repo's own Dockerfile (standalone Next.js output). Every
+  # secret this app reads comes from `.env` on the HOST, loaded here with
+  # `env_file`, never baked into the image: an image is something that could
+  # end up on a registry, an `.env` file on the VPS is not.
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lemon-app
+    restart: unless-stopped
+    profiles: ["production"]
+    env_file:
+      # `required: false` so `docker compose config` and a fresh clone do not
+      # hard-fail before `.env` exists on the VPS; the app itself still
+      # refuses to take real payments or send real email without the keys
+      # inside it, exactly as it does in local development.
+      - path: .env
+        required: false
+    environment:
+      # Overrides whatever DATABASE_URL says in `.env`: inside this compose
+      # network the database is reached by service name, never by localhost,
+      # which is what the `.env` a developer already has on the VPS from
+      # copying `.env.example` would otherwise say.
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-lemon}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      # Teacher identity documents and profile photos (src/lib/storage.ts).
+      # Named, not bind-mounted, and mounted nowhere near the image: a
+      # redeploy rebuilds the image from scratch, and this is the one
+      # directory that must survive that rebuild untouched. See LAUNCH.md's
+      # backup section: a database dump alone does not include these files.
+      - lemon-app-var:/app/var
+    expose:
+      # Not published to the host. Only Caddy, on the same compose network,
+      # talks to this port; the public internet only ever reaches Caddy.
+      - "3000"
+
+  # ── S7: migrations, run by hand, never automatically ────────────────────
+  # Built from the SAME Dockerfile but stopped at the `builder` stage on
+  # purpose: `app`'s final image is pruned down to only what the traced
+  # server needs, which does not include `drizzle-kit` (a devDependency
+  # nothing at runtime imports) or, on a fully traceable build, even
+  # `drizzle/`'s own migration files. `builder` still has the full
+  # `node_modules` `npm ci` installed and the complete source tree, so it is
+  # the one stage in this file that can actually run `npm run db:migrate`.
+  # No `restart` policy and its own profile, deliberately not `production`'s:
+  # a migration is a deploy STEP a person runs once
+  # (`docker compose --profile migrate run --rm migrate`), never a container
+  # `up -d` starts or a crash-loop retries.
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: builder
+    container_name: lemon-migrate
+    profiles: ["migrate"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-lemon}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["npm", "run", "db:migrate"]
+
+  # ── S7: TLS termination and the region header's source, VPS only ───────
+  # Caddy gets a certificate from Let's Encrypt for the domain in the
+  # Caddyfile and reverse-proxies everything else to `app`. It does not add
+  # or touch `cf-ipcountry`: that header is set by Cloudflare, sitting in
+  # front of THIS box, and Caddy's `reverse_proxy` forwards request headers
+  # through by default, so the header reaches `getRegion()` unchanged. Caddy
+  # is the plain choice named in the brief over nginx because its automatic
+  # HTTPS needs no separate certbot container and no cron to renew anything.
+  caddy:
+    image: caddy:2-alpine
+    container_name: lemon-caddy
+    restart: unless-stopped
+    profiles: ["production"]
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - lemon-caddy-data:/data
+      - lemon-caddy-config:/config
+
 volumes:
   lemon-pgdata:
+  lemon-app-var:
+  lemon-caddy-data:
+  lemon-caddy-config:

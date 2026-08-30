@@ -94,7 +94,7 @@ export function ConfirmedPanel({ reference }: { reference: string }) {
       <Notice
         tone="warn"
         icon={Clock3}
-        title={status.state === "taken" ? "That time was taken" : "This checkout did not complete"}
+        title={status.state === "taken" ? "That time or seat was taken" : "This checkout did not complete"}
       >
         <p>{status.message}</p>
         <p className="mt-4 flex flex-wrap gap-3">

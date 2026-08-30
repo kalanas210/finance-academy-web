@@ -6,9 +6,11 @@ import type {
   CheckoutIntentResponse,
   CheckoutProvider,
   PayHereCheckoutPayload,
+  PayPalCheckoutPayload,
   SimulatedCheckoutPayload,
   StripeCheckoutPayload,
 } from "@/lib/booking/api-types";
+import { teacherHasGroupOccurrenceConflict } from "@/lib/booking/groups";
 import { attachProviderRef, takeHold } from "@/lib/booking/holds";
 import { generateTeacherSlots, MAX_HORIZON_DAYS, type Slot } from "@/lib/booking/slots";
 import { resolveStudentTimezone } from "@/lib/booking/timezones";
@@ -25,6 +27,7 @@ import {
   toMinor,
 } from "@/lib/money";
 import { checkoutHash, formatAmount, isSandbox, payhereConfigured } from "@/lib/payhere";
+import { paypalAvailableFor, paypalClientId } from "@/lib/paypal";
 import type { RegionId } from "@/lib/regions";
 import { canBook, isRestricted, isSuspended } from "@/lib/session";
 import {
@@ -93,13 +96,18 @@ function refuse(
 }
 
 /**
- * Narrows the database's payment_provider enum to the four S4 knows about.
+ * Reads the database's payment_provider enum back as a `CheckoutProvider`.
  *
- * `paypal` is a later session and nothing in this flow ever writes it, but the
- * column can hold it, so the read side has to say what it would do rather than
- * cast the problem away. `manual` is the honest answer: a hold marked paypal
- * has no S4 payment path, and treating it as a free confirmation is closer to
- * the truth than pretending it is a card.
+ * Every member now has an explicit case: `paypal` landed in S7 and a
+ * `payments` row genuinely carries it once a PayPal capture reaches
+ * `fulfilPayment` (`src/app/api/paypal/capture/route.ts` and the webhook both
+ * pass `provider: "paypal"`). A `booking_holds` row, by contrast, is never
+ * actually written with `provider = 'paypal'` (`providerFor` below never
+ * returns it, and PayPal only ever pays a hold `providerFor` already put down
+ * as `"stripe"`), so this case is exercised only when reading a `payments`
+ * row back, never a hold's own frozen choice. `manual` remains the fallback
+ * for anything genuinely unrecognised, which today is nothing: every member
+ * of the enum has a case above it.
  */
 export function toCheckoutProvider(value: string): CheckoutProvider {
   switch (value) {
@@ -107,6 +115,8 @@ export function toCheckoutProvider(value: string): CheckoutProvider {
       return "stripe";
     case "payhere":
       return "payhere";
+    case "paypal":
+      return "paypal";
     case "simulated":
       return "simulated";
     default:
@@ -168,6 +178,7 @@ export type CheckoutPlan =
   | { ok: true; provider: "payhere"; merchantId: string }
   | { ok: true; provider: "simulated" }
   | { ok: true; provider: "manual" }
+  | { ok: true; provider: "paypal" }
   | { ok: false; message: string };
 
 export function planFor(provider: CheckoutProvider): CheckoutPlan {
@@ -194,6 +205,14 @@ export function planFor(provider: CheckoutProvider): CheckoutPlan {
       }
       return { ok: true, provider, merchantId };
     }
+    /* Unreachable in practice: a hold's own `provider` is never "paypal" (see
+       `toCheckoutProvider`'s own comment), so this call is only ever made with
+       "paypal" if that changes later. Handled explicitly rather than folded
+       into `default` purely so this type-checks for every member of
+       `CheckoutProvider` without silently widening `CheckoutPlan`'s `simulated`
+       or `manual` branches to cover a case that means something different. */
+    case "paypal":
+      return { ok: true, provider };
     default:
       return { ok: true, provider };
   }
@@ -418,6 +437,25 @@ export async function startCheckout(input: StartCheckoutInput): Promise<StartChe
     );
   }
 
+  /*
+   * S7 groups, integrator patch. A scheduled-but-unsold group occurrence has
+   * no `booking_holds` row until its first seat sells (see
+   * `src/lib/booking/groups.ts`), so `slotsForGig`'s occupancy check above
+   * cannot see it and this one-to-one path would otherwise happily land a
+   * booking on the same instant a teacher has already put a class on. Checked
+   * here, after the slot is confirmed offered and before anything is
+   * reserved, so a real conflict is refused before a hold is even taken.
+   */
+  if (
+    await teacherHasGroupOccurrenceConflict(found.teacher.id, new Date(slot.start), new Date(slot.end))
+  ) {
+    return refuse(
+      "slot_taken",
+      "Someone else has just taken that time. Please pick another one.",
+      409,
+    );
+  }
+
   /* 5. Provider, and its configuration, before anything is reserved. */
   const provider = providerFor(region, amountMinor);
   const plan = planFor(provider);
@@ -513,6 +551,7 @@ export async function startCheckout(input: StartCheckoutInput): Promise<StartChe
   let stripePayload: StripeCheckoutPayload | undefined;
   let payherePayload: PayHereCheckoutPayload | undefined;
   let simulatedPayload: SimulatedCheckoutPayload | undefined;
+  let paypalPayload: PayPalCheckoutPayload | undefined;
 
   try {
     if (effective.provider === "stripe") {
@@ -549,6 +588,33 @@ export async function startCheckout(input: StartCheckoutInput): Promise<StartChe
         clientSecret: paymentIntent.client_secret,
         returnUrl,
       };
+
+      /*
+       * PayPal, additive.
+       *
+       * Never a provider of its own: it is a second way to pay the very same
+       * hold Stripe's PaymentIntent above was just created for, offered only
+       * where the locked decision allows it. `paypalAvailableFor` is the one
+       * place that rule lives (`src/lib/paypal.ts`) and it refuses `lk`
+       * unconditionally, before it even checks configuration, so a Sri Lankan
+       * region never sees this regardless of what env vars are set.
+       *
+       * No PayPal order is created here. Creating one eagerly for every
+       * Stripe checkout, most of which a student finishes with the card form
+       * they already see, would mint an order nobody approves. The order is
+       * created lazily, the moment the reader actually clicks the PayPal
+       * button, by `POST /api/paypal/create`; this payload only carries what
+       * the browser needs to mount the button in the first place.
+       */
+      if (paypalAvailableFor(hold.region)) {
+        const clientId = paypalClientId();
+        /* paypalAvailableFor already checked paypalConfigured(), which is
+           exactly this env var being set, so this is defensive rather than
+           expected to ever fire. */
+        if (clientId) {
+          paypalPayload = { clientId, currency: hold.currency };
+        }
+      }
     } else if (effective.provider === "payhere") {
       /* PayHere signs MAJOR units with two decimals, and the exact string that
          is hashed is the exact string that must be posted. Handing it minor
@@ -639,6 +705,7 @@ export async function startCheckout(input: StartCheckoutInput): Promise<StartChe
       ...(stripePayload ? { stripe: stripePayload } : {}),
       ...(payherePayload ? { payhere: payherePayload } : {}),
       ...(simulatedPayload ? { simulated: simulatedPayload } : {}),
+      ...(paypalPayload ? { paypal: paypalPayload } : {}),
     },
   };
 }

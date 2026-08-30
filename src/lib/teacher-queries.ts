@@ -230,13 +230,41 @@ export async function browseTeachers(filters: TeacherFilters) {
     .orderBy(asc(teacherProfiles.displayName));
 }
 
-/** A public profile, or null when it is not approved, not live, or not there. */
+/**
+ * A public profile, or null when it is not approved, not live, or not there.
+ *
+ * The anonymous, unauthenticated `/teachers/[slug]` reader.
+ *
+ * A named column list, on purpose, exactly like `profileForUser` above: this
+ * query answers requests from the public internet with no session at all, so
+ * whatever it selects is one accidental `console.log`, JSON-LD block or
+ * opengraph-image route away from being shipped to every visitor. `.select()`
+ * would also pull S7's payout columns (bank account number, SWIFT/BIC, payout
+ * email) and the admin-only `adminNotes`, none of which the page renders and
+ * none of which anonymous traffic should ever be one query away from. If you
+ * add a private column to `teacher_profiles`, it must stay out of this list.
+ */
 export async function publicProfile(slug: string) {
   const db = getDb();
   if (!db) return null;
 
   const [profile] = await db
-    .select()
+    .select({
+      id: teacherProfiles.id,
+      slug: teacherProfiles.slug,
+      displayName: teacherProfiles.displayName,
+      headline: teacherProfiles.headline,
+      bio: teacherProfiles.bio,
+      photoPath: teacherProfiles.photoPath,
+      introVideoUrl: teacherProfiles.introVideoUrl,
+      subjects: teacherProfiles.subjects,
+      curricula: teacherProfiles.curricula,
+      languages: teacherProfiles.languages,
+      country: teacherProfiles.country,
+      timezone: teacherProfiles.timezone,
+      isMock: teacherProfiles.isMock,
+      verifiedAt: teacherProfiles.verifiedAt,
+    })
     .from(teacherProfiles)
     .where(and(eq(teacherProfiles.slug, slug), publiclyVisible))
     .limit(1);
@@ -340,8 +368,10 @@ export type BookableGig = {
  *
  * Returns null when there is no database, the id is not a uuid, the gig is
  * missing or not live, or the teacher is not approved and live. It deliberately
- * does NOT filter on gig.type: the caller decides, so a group gig can answer
- * "booking opens soon" rather than a 404.
+ * does NOT filter on gig.type: `/checkout/[gigId]` is the caller that decides,
+ * and since S7 it renders `GroupCheckoutFlow` for a group gig and `CheckoutFlow`
+ * for a one-to-one one, so both types are genuinely bookable through the row
+ * this function returns.
  */
 export async function bookableGig(gigId: string): Promise<BookableGig | null> {
   const db = getDb();

@@ -41,8 +41,13 @@ export function GigCard({ gig }: Props) {
   const { region } = useRegion();
 
   const group = gig.type === "group";
-  /* S4 books one-to-one only, and only a gig the teacher has published. */
-  const bookable = gig.type === "one_on_one" && gig.status === "live";
+  /* Any live gig is bookable, one-to-one or group: S7 gave a group gig its own
+     picker inside `/checkout/[gigId]` (`GroupCheckoutFlow`), which fetches the
+     teacher's scheduled occurrences itself and renders "no classes scheduled
+     yet" or a disabled, labelled-full button for a class with no seats left.
+     This card does not need to know any of that; it only decides whether the
+     lesson is published at all. */
+  const bookable = gig.status === "live";
   /* seatCapacity is null on one-to-one and should be set on a group gig, but
      a row missing it must still render a sensible line rather than "up to
      null students". */
@@ -99,13 +104,12 @@ export function GigCard({ gig }: Props) {
           silently dropped its button for a signed-out reader would look
           broken rather than gated.
 
-          Group gigs keep a pill. One student booking one seat of a group
-          class is a later session, and a button that led to a refusal would
-          be worse than a plain "not yet".
+          A draft gig (not yet published) keeps a pill instead: a button that
+          led straight to a 404 would be worse than a plain "not yet".
         */}
         {bookable ? (
           <ButtonLink href={`/checkout/${gig.id}`} size="sm">
-            Book a time <Arrow />
+            {group ? "Book a seat" : "Book a time"} <Arrow />
           </ButtonLink>
         ) : (
           <Pill tone="neutral">{group ? "Group booking opens soon" : "Booking opens soon"}</Pill>

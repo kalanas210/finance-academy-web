@@ -1,0 +1,12 @@
+# Keeps the build context small and keeps a developer machine's own build
+# output, env file and uploaded documents out of the image entirely. `var/`
+# in particular must never be baked into an image: it is a named volume at
+# runtime (see docker-compose.yml and LAUNCH.md), and a document that ends up
+# inside the image instead of the volume is a document the next deploy loses.
+node_modules
+.next
+var
+.env
+.env.local
+.git
+npm-debug.log*

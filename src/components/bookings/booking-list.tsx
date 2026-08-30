@@ -93,6 +93,8 @@ export function refundOutlook(
   switch (provider) {
     case "stripe":
       return `${money(refundMinor)} goes back to the card you paid with. Card refunds usually take 5 to 10 working days to show up.`;
+    case "paypal":
+      return `${money(refundMinor)} goes back to your PayPal account. PayPal refunds usually show up within a few days.`;
     case "payhere":
       return `You are owed ${money(refundMinor)} back. PayHere does not let us send that automatically, so a person from our team arranges it and emails you once it is on its way.`;
     default:

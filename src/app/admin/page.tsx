@@ -1,9 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BadgeCheck, CalendarClock, Flag, Inbox, Sparkles } from "lucide-react";
+import {
+  BadgeCheck,
+  CalendarCheck,
+  CalendarClock,
+  Flag,
+  Inbox,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import { Empty, Panel, Pill } from "@/components/ui/panel";
 import { Reveal } from "@/components/ui/reveal";
 import { reportCounts } from "@/lib/chat/admin-queries";
+import { upcomingSessionsCount } from "@/lib/lessons/admin-queries";
+import { formatMinor, payoutDashboardCounts, revenueByCurrency } from "@/lib/payouts";
 import { requireAdmin } from "@/lib/session";
 import { adminCounts, expiringDocuments } from "@/lib/teacher-queries";
 import { documentSpec } from "@/lib/teachers";
@@ -11,8 +21,12 @@ import { documentSpec } from "@/lib/teachers";
 /**
  * What is waiting on an admin, in one screen.
  *
- * Four counts and one list, and every one of them is a link to the place the
- * work is done. A dashboard that only reports is a dashboard nobody opens.
+ * Started as four counts and one list; S7 adds three more counts (upcoming
+ * sessions, and one payout-health number) and a second panel (revenue by
+ * currency), because the marketplace now moves money in four currencies and
+ * schedules classes ahead of when anyone has paid for them. Every tile and
+ * every row is still a link to the place the work is done. A dashboard that
+ * only reports is a dashboard nobody opens.
  */
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -20,13 +34,19 @@ export const metadata: Metadata = { title: "Dashboard" };
 /* Every column of the expiry table, so the header and the rows cannot drift. */
 const COLUMNS = "sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_170px_120px]";
 
+/* Every column of the revenue table, matching the expiry table's convention. */
+const REVENUE_COLUMNS = "sm:grid-cols-[minmax(0,0.7fr)_minmax(0,0.9fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,1fr)]";
+
 export default async function AdminDashboardPage() {
   await requireAdmin("/admin");
 
-  const [counts, expiring, reports] = await Promise.all([
+  const [counts, expiring, reports, upcomingSessions, payoutCounts, revenue] = await Promise.all([
     adminCounts(),
     expiringDocuments(90),
     reportCounts(),
+    upcomingSessionsCount(),
+    payoutDashboardCounts(),
+    revenueByCurrency(),
   ]);
 
   /* Read once, here, rather than inside the map: "today" has to mean the same
@@ -90,15 +110,34 @@ export default async function AdminDashboardPage() {
           ? `${reports.overdue} of them past a deadline we set ourselves.`
           : "Messages, lessons and profiles somebody has complained about.",
     },
+    {
+      href: "/admin/sessions?status=upcoming",
+      icon: CalendarCheck,
+      value: upcomingSessions,
+      label: "Upcoming sessions",
+      copy: "One-to-one lessons and group occurrences still ahead of us, booked or not.",
+    },
+    {
+      /* The most actionable of the three payout counts, per the S7 brief: a
+         draft or ready batch is visible on the payout screen itself the
+         moment an admin opens it, but a teacher with no bank details on file
+         is invisible until someone goes looking, and is the one thing that
+         silently shrinks next week's batch rather than merely waiting in it. */
+      href: "/admin/payouts",
+      icon: Users,
+      value: payoutCounts.teachersMissingDetails,
+      label: "Missing payout details",
+      copy: "Approved teachers a payout batch would have to skip over.",
+    },
   ];
 
   return (
     <>
       <h2 className="text-[1.375rem] sm:text-[1.5rem]">What is waiting on you</h2>
 
-      {/* Five tiles now that reports have landed, so the row steps 2 / 3 / 5
-          rather than leaving a lone card stranded under a row of four. */}
-      <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      {/* Seven tiles now that S7 has added two, so the row steps 2 / 3 / 4
+          rather than five wrapping to an almost-empty second row. */}
+      <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {stats.map((stat, i) => (
           <Reveal key={stat.label} delay={i * 0.06} className="h-full">
             <Link
@@ -158,6 +197,66 @@ export default async function AdminDashboardPage() {
                       <Pill tone={row.expired ? "warn" : "neutral"}>
                         {row.expired ? "Expired" : "Due soon"}
                       </Pill>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Panel>
+      </div>
+
+      <div className="mt-8">
+        <Panel
+          title="Revenue by currency"
+          action={
+            <Link
+              href="/admin/payouts"
+              className="text-[0.85rem] font-semibold text-brand-700 underline-offset-4 hover:underline"
+            >
+              Go to payouts
+            </Link>
+          }
+        >
+          <p className="text-[0.9rem] leading-relaxed text-ink-500">
+            Lifetime booking revenue, one row per currency this platform has taken a payment in.
+            Simulated and manual bookings are counted here on purpose, because this is what has
+            been sold, not what a teacher is owed; the payout screen filters those out for its own
+            arithmetic.
+          </p>
+
+          {revenue.length === 0 ? (
+            <div className="mt-6">
+              <Empty>No bookings have been paid for yet.</Empty>
+            </div>
+          ) : (
+            <div className="mt-6">
+              <div
+                className={`hidden border-b border-line pb-3 text-[0.8rem] font-semibold text-ink-700 sm:grid sm:gap-4 ${REVENUE_COLUMNS}`}
+              >
+                <span>Currency</span>
+                <span>Bookings</span>
+                <span>Gross</span>
+                <span>Commission</span>
+                <span>Net to teachers</span>
+              </div>
+
+              <ul className="divide-y divide-line">
+                {revenue.map((row) => (
+                  <li
+                    key={row.currency}
+                    className={`grid gap-1.5 py-4 sm:items-center sm:gap-4 ${REVENUE_COLUMNS}`}
+                  >
+                    <span className="text-[0.9375rem] font-semibold text-ink-900">{row.currency}</span>
+                    <span className="text-[0.9rem] text-ink-700">{row.bookingCount}</span>
+                    <span className="text-[0.9rem] text-ink-700">
+                      {formatMinor(row.grossMinor, row.currency)}
+                    </span>
+                    <span className="text-[0.9rem] text-ink-700">
+                      {formatMinor(row.commissionMinor, row.currency)}
+                    </span>
+                    <span className="text-[0.9375rem] font-semibold text-ink-900">
+                      {formatMinor(row.netMinor, row.currency)}
                     </span>
                   </li>
                 ))}

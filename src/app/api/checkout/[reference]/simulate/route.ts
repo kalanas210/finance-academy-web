@@ -278,7 +278,12 @@ export async function POST(
     bookingId = result.bookingId;
     state = result.bookingId ? "confirmed" : "pending";
   } else {
-    state = result.reason === "slot_taken" ? "taken" : "failed";
+    /* S7: a class that filled up in the seconds since checkout started reads
+       the same as an ordinary taken slot to the reader ("someone else got
+       there first"), not as a generic failure. No real money moved on the
+       simulated path, so there is no refund question here at all, unlike the
+       Stripe and PayPal branches of this same rejection. */
+    state = result.reason === "slot_taken" || result.reason === "occurrence_full" ? "taken" : "failed";
 
     /* A rejection is terminal: retrying cannot make a taken slot free or a
        mismatched amount match. It is written down and shouted about rather

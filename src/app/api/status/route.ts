@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { chatBusStatus } from "@/lib/chat/bus";
 import { dbConfigured, getDb } from "@/lib/db";
 import { isSandbox, payhereConfigured } from "@/lib/payhere";
+import { paypalConfigured, paypalMode, paypalWebhookConfigured } from "@/lib/paypal";
 import {
   stripeConfigured,
   stripeMode,
@@ -63,6 +64,8 @@ export async function GET() {
   const database = dbConfigured();
   const stripe = stripeConfigured();
   const stripeWebhook = stripeWebhookConfigured();
+  const paypal = paypalConfigured();
+  const paypalWebhook = paypalWebhookConfigured();
   const payhere = payhereConfigured();
   const whereby = wherebyConfigured();
   const wherebyWebhook = wherebyWebhookConfigured();
@@ -98,6 +101,26 @@ export async function GET() {
         : !stripeWebhook
           ? "Cards can be charged but the confirmation cannot be verified, so no booking will be created. Set the webhook secret before taking a real payment."
           : "Card checkout is live for New Zealand, Australia and the rest of the world.",
+    },
+    paypal: {
+      /* Beside Stripe, never instead of it: `configured` here only says
+         whether the two env vars are set, not whether the button will
+         actually render anywhere, which also depends on the region (never
+         `lk`) and on Stripe being the region's chosen provider in the first
+         place. See `paypalAvailableFor` in src/lib/paypal.ts. */
+      configured: paypal,
+      webhookConfigured: paypalWebhook,
+      mode: paypal ? paypalMode() : null,
+      missing: missing(
+        "NEXT_PUBLIC_PAYPAL_CLIENT_ID",
+        "PAYPAL_CLIENT_SECRET",
+        "PAYPAL_WEBHOOK_ID",
+      ),
+      effect: !paypal
+        ? "No PayPal button renders anywhere. Checkout looks and behaves exactly as it does with PayPal absent entirely."
+        : !paypalWebhook
+          ? "The PayPal button works: capture happens synchronously when a buyer approves. Its safety net does not: a payment that captures successfully but never finishes writing a booking on this server (a closed tab, a crashed process) has nothing to retry it. Set the webhook id."
+          : "PayPal is a second way to pay beside Stripe for every region except Sri Lanka.",
     },
     payhere: {
       configured: payhere,

@@ -27,6 +27,7 @@
  * `lesson_sessions` and its attendance table is `lesson_session_participants`.
  */
 
+import { sql } from "drizzle-orm";
 import {
   boolean,
   date,
@@ -416,6 +417,31 @@ export const teacherProfiles = pgTable(
     submittedAt: ts("submitted_at"),
     verifiedAt: ts("verified_at"),
     verifiedBy: text("verified_by").references(() => user.id, { onDelete: "set null" }),
+
+    /* S7 payouts. One shared set of columns for both payout routes rather than
+       an LKR block and a separate NZ block, because the two are the same four
+       facts (whose name, which bank, which branch, which account) with the
+       Sri Lankan route needing two more (a SWIFT/BIC for a cross-border Wise
+       transfer, and a contact email Wise's own batch template asks for) that
+       simply stay null for a teacher paid by ordinary NZ bank transfer. All
+       nullable: a teacher may not have filled them in yet, approval does not
+       depend on them, and `hasPayoutDetails` in `src/lib/payouts.ts` is the
+       one place that decides whether what is here is enough to pay a batch
+       row, per currency. Never selected by `profileForUser`, the same rule
+       `adminNotes` follows: this is a bank account number, not a field a
+       client component should ever receive. */
+    payoutAccountName: text("payout_account_name"),
+    payoutBankName: text("payout_bank_name"),
+    payoutBranch: text("payout_branch"),
+    payoutAccountNumber: text("payout_account_number"),
+    /** LKR/Wise cross-border transfers only. Null for an NZ bank transfer. */
+    payoutSwiftBic: text("payout_swift_bic"),
+    /** Wise's own batch template wants a contact email per recipient. */
+    payoutEmail: text("payout_email"),
+    /** Admin-visible caveat, e.g. "account closes end of term". Never shown
+        to anyone but an admin, exactly like `adminNotes` above. */
+    payoutNotes: text("payout_notes"),
+    payoutDetailsUpdatedAt: ts("payout_details_updated_at"),
 
     ...stamps,
   },
@@ -809,6 +835,30 @@ export const bookingHolds = pgTable(
        ...)` is lazy, so the forward reference is fine. */
     offerId: uuid("offer_id").references(() => offers.id, { onDelete: "set null" }),
 
+    /* S7 groups. True for every one-to-one hold, which is what makes this
+       migration a no-op for every row already in the table: the default
+       backfills every existing hold to exactly the behaviour it already had.
+       A group SEAT hold is taken with `exclusive: false`, which lifts it out
+       of `booking_holds_slot_uidx` below and lets many students hold seats of
+       the same (teacher, instant) at once. It is never true and false for the
+       same gig at the same instant: a teacher's calendar has one occupant per
+       moment, and `one_on_one` is that occupant when it exists at all. */
+    exclusive: boolean("exclusive").notNull().default(true),
+
+    /* S7 groups. Null for every one-to-one and every offer hold, exactly like
+       `offerId` is null for an ordinary checkout. Set only on a group seat
+       hold, to the `lesson_sessions` row the teacher already created when they
+       scheduled the occurrence (see `lessonSessions`'s own comment). This is
+       what lets `fulfilPayment` attach a second, third, fourth booking to a
+       session that already exists instead of the fresh insert every call
+       makes today: the FK is read straight off the claimed hold, so fulfilment
+       never has to guess which occurrence a seat belongs to by matching
+       `(teacher_profile_id, starts_at)` and getting it wrong the one time a
+       teacher's calendar is briefly ambiguous. */
+    lessonSessionId: uuid("lesson_session_id").references(() => lessonSessions.id, {
+      onDelete: "set null",
+    }),
+
     status: bookingHoldStatusEnum("status").notNull().default("pending"),
     startsAt: ts("starts_at").notNull(),
     endsAt: ts("ends_at").notNull(),
@@ -837,13 +887,36 @@ export const bookingHolds = pgTable(
     ...stamps,
   },
   (t) => [
-    /* The double-booking guard. One teacher, one instant, one holder. */
-    uniqueIndex("booking_holds_slot_uidx").on(t.teacherProfileId, t.startsAt),
+    /* The double-booking guard, S7 narrowed to the case it always meant: one
+       EXCLUSIVE occupant per (teacher, instant). Partial rather than
+       unconditional as of S7, because a Postgres partial index can only test
+       columns on its own table, which is why `exclusive` is denormalised onto
+       this row instead of joining `gigs.type` here. Every one-to-one hold
+       still gets `exclusive = true` by column default, so this index still
+       covers exactly the rows it always covered and refuses exactly the
+       inserts it always refused: this migration changes no behaviour for a
+       gig type that existed before S7. */
+    uniqueIndex("booking_holds_slot_uidx")
+      .on(t.teacherProfileId, t.startsAt)
+      .where(sql`${t.exclusive} = true`),
+    /* The group-seat guard: one seat per student per occurrence. Scoped to
+       `exclusive = false` so it never competes with the index above for the
+       same row, and keyed by student rather than by row count, so retaking an
+       expired seat hold (the same takeover the exclusive branch already does)
+       reuses this row instead of colliding with it. It does not, by itself,
+       cap an occurrence at its seat capacity: that is a COUNT under a row lock
+       inside `fulfilPayment`, not something a unique index can express, since
+       capacity is a number bigger than one. */
+    uniqueIndex("booking_holds_seat_uidx")
+      .on(t.teacherProfileId, t.startsAt, t.studentId)
+      .where(sql`${t.exclusive} = false`),
     index("booking_holds_student_idx").on(t.studentId),
     index("booking_holds_expires_idx").on(t.expiresAt),
     index("booking_holds_provider_ref_idx").on(t.providerRef),
     /* Read once per payment, to turn the lead reference into the whole plan. */
     index("booking_holds_offer_idx").on(t.offerId),
+    /* Read once per group payment, to find the occurrence a seat belongs to. */
+    index("booking_holds_lesson_session_idx").on(t.lessonSessionId),
   ],
 );
 
@@ -1152,6 +1225,7 @@ export type LessonSession = typeof lessonSessions.$inferSelect;
 export type Payment = typeof payments.$inferSelect;
 export type NewPayment = typeof payments.$inferInsert;
 export type LedgerEntry = typeof ledgerEntries.$inferSelect;
+export type PayoutBatch = typeof payoutBatches.$inferSelect;
 export type Conversation = typeof conversations.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Offer = typeof offers.$inferSelect;

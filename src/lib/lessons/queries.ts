@@ -9,6 +9,7 @@ import {
   lessonSessionParticipants,
   lessonSessions,
   teacherProfiles,
+  user as userTable,
   type Booking,
   type LessonSession,
 } from "@/lib/db/schema";
@@ -203,4 +204,46 @@ export async function participantsForSession(
        leaves a row whose joinedAt is null, and ordering on a nullable column
        would push those to one end and break the reading order of the timeline. */
     .orderBy(asc(lessonSessionParticipants.createdAt));
+}
+
+/** One seat of a group occurrence, for the teacher's and admin's own eyes only. */
+export type SeatRosterRow = {
+  bookingId: string;
+  studentName: string | null;
+  status: Booking["status"];
+};
+
+/**
+ * Every seat booked on one lesson session, S7 groups.
+ *
+ * A student sees only `bookingCount` (a number) on `/lessons/[id]`, matching
+ * what the ground truth actually asked for: the roster with names is for the
+ * teacher running the class and for admin oversight, never for another
+ * student in the same class to read off classmates' names. `lessonForViewer`
+ * is what decides who may see the page at all; this is an additional read for
+ * the two roles allowed to see who else is coming.
+ *
+ * Whatever its status, on purpose, mirroring `adminLessonDetail`'s own
+ * bookings query: a cancelled seat is part of the roster's story too, rather
+ * than a name that silently disappears with no explanation of where it went.
+ */
+export async function seatRosterForSession(lessonSessionId: string): Promise<SeatRosterRow[]> {
+  const db = getDb();
+  if (!db || !isUuid(lessonSessionId)) return [];
+
+  const rows = await db
+    .select({
+      bookingId: bookings.id,
+      studentName: userTable.name,
+      status: bookings.status,
+    })
+    .from(bookings)
+    .leftJoin(userTable, eq(userTable.id, bookings.studentId))
+    .where(eq(bookings.lessonSessionId, lessonSessionId))
+    /* Confirmed seats first, then a cancelled one at the end, so a roster
+       reads as "who is coming" with the exceptions trailing rather than
+       interleaved by whenever each seat happened to be booked. */
+    .orderBy(sql`(${bookings.status} = 'cancelled') asc`, asc(bookings.createdAt));
+
+  return rows;
 }

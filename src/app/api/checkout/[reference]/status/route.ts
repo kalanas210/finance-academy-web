@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import type { CheckoutState, CheckoutStatusResponse } from "@/lib/booking/api-types";
@@ -45,10 +45,56 @@ function messageFor(state: CheckoutState): string {
     case "expired":
       return "This checkout ran out of time, so the slot has been let go. If your payment did go through we will still confirm the lesson and email you.";
     case "taken":
-      return "Someone else took that time before your payment came through. Nothing is lost: we will refund you, and you can pick another time.";
+      /* Covers two different reasons the reference could not be turned into a
+         booking: a one-to-one instant somebody else booked first, or a group
+         class that filled up between the last free seat and this payment
+         landing. Both leave the same shape (money moved, no booking), and
+         from here there is no way to tell them apart that is worth a
+         schema change, so the copy is written to be true of either. */
+      return "Someone else took that time or the last seat before your payment came through. Nothing is lost: we will refund you, and you can pick another time.";
     case "failed":
       return "This checkout was not completed and nothing has been charged. Please pick a time again whenever you are ready.";
   }
+}
+
+/**
+ * A payment that moved money for this reference and will never become a
+ * booking.
+ *
+ * `fulfilPayment` writes the `payments` row as its very first statement and
+ * only ever points it at a booking on the SUCCESS path (`payments.bookingId`
+ * is set in the same transaction as the booking insert, never on a
+ * rejection). A rejection - amount mismatch, a vanished gig, a full group
+ * occurrence, a slot taken over - resets the HOLD's status so the calendar
+ * slot goes back on offer, but that reset is not a signal this endpoint can
+ * read on its own: a "pending" or not-yet-expired hold looks identical to an
+ * ordinary in-flight checkout, and an expired one reads as "expired", which
+ * promises a confirmation that this reference will never receive (a rejected
+ * reference is never revisited: a replayed webhook for the same provider
+ * payment id short-circuits to `already_fulfilled` with no booking, by
+ * design). Checked ahead of the hold's own status for exactly that reason.
+ */
+async function orphanedPayment(reference: string): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+
+  const [row] = await db
+    .select({ id: payments.id })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.orderId, reference),
+        isNull(payments.bookingId),
+        or(
+          eq(payments.status, "paid"),
+          eq(payments.status, "refunded"),
+          eq(payments.status, "partially_refunded"),
+        ),
+      ),
+    )
+    .limit(1);
+
+  return Boolean(row);
 }
 
 export async function GET(
@@ -81,6 +127,11 @@ export async function GET(
     let state: CheckoutState;
     if (hold.bookingId) {
       state = "confirmed";
+    } else if (await orphanedPayment(reference)) {
+      /* Ahead of every hold-status branch below: see `orphanedPayment`'s own
+         comment for why a rejected reference must never be read as merely
+         "pending" or "expired". */
+      state = "taken";
     } else if (hold.status === "consumed") {
       /* Claimed but not yet back-referenced. Fulfilment does both inside one
          transaction, so this is only ever seen mid-flight. */

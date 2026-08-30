@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarCheck, CircleAlert, Clock3, Info, LifeBuoy, ShieldCheck } from "lucide-react";
 
+import { BookingStatusPill } from "@/components/bookings/booking-status-pill";
 import {
   bookingDateLabel,
   bookingRangeLabel,
@@ -18,14 +19,16 @@ import { LessonStatusPill } from "@/components/lessons/lesson-status-pill";
 import { countdownLabel } from "@/components/lessons/lesson-timing";
 import { RecordingNotice } from "@/components/lessons/recording-notice";
 import { ButtonLink } from "@/components/ui/button";
-import { Notice, Panel, Row, Rows } from "@/components/ui/panel";
+import { Empty, Notice, Panel, Row, Rows } from "@/components/ui/panel";
 import type { AuthUser } from "@/lib/auth";
 import { timezoneLabel } from "@/lib/booking/timezones";
 import {
   lessonForViewer,
   participantsForSession,
+  seatRosterForSession,
   type LessonParticipantRow,
   type LessonViewerRole,
+  type SeatRosterRow,
 } from "@/lib/lessons/queries";
 import { ensureLessonRoom } from "@/lib/lessons/room";
 import { canBook, isRestricted, isSuspended, requireUser } from "@/lib/session";
@@ -193,6 +196,15 @@ export default async function LessonPage({ params }: { params: Promise<{ id: str
      came". */
   const attendance = !blocked && finished ? await participantsForSession(id) : [];
 
+  /* S7 groups. Every seat holder's name, for the teacher running the class
+     and for admin oversight, never for a student to read off their
+     classmates. A student sees only `bookingCount`, unchanged from before S7.
+     Read whenever the reader is allowed to be here at all, not only once the
+     lesson is over: a teacher checking who is coming BEFORE the class starts
+     is the more common use, and a scheduled-but-unsold group occurrence
+     legitimately has an empty roster. */
+  const seatRoster = !blocked && viewerRole !== "student" ? await seatRosterForSession(id) : [];
+
   const title = gig?.title ?? "Your lesson";
   const dayLabel = bookingDateLabel(session.startsAt, timezone);
   const rangeLabel = bookingRangeLabel(session.startsAt, session.endsAt, timezone);
@@ -354,6 +366,28 @@ export default async function LessonPage({ params }: { params: Promise<{ id: str
                 </p>
               </Panel>
 
+              {/* S7 groups. The seat holder list: for the teacher running the
+                  class and for admin oversight only, never for a student, who
+                  keeps seeing just the count above. Not blocked-gated in the
+                  JSX itself, because `seatRoster` was already computed as `[]`
+                  for anyone the gate above refused. */}
+              {viewerRole !== "student" ? (
+                <Panel title="Who's booked">
+                  {seatRoster.length === 0 ? (
+                    <Empty>
+                      Nobody has booked a seat yet. That is expected for a class that was only
+                      just scheduled.
+                    </Empty>
+                  ) : (
+                    <ul className="grid gap-3">
+                      {seatRoster.map((seat) => (
+                        <SeatRow key={seat.bookingId} seat={seat} />
+                      ))}
+                    </ul>
+                  )}
+                </Panel>
+              ) : null}
+
               {/* Not for an admin: they have the admin area for anything that
                   has gone wrong, and the sentence below is written for somebody
                   who is trying to get into a lesson. */}
@@ -388,6 +422,23 @@ export default async function LessonPage({ params }: { params: Promise<{ id: str
         </div>
       </section>
     </>
+  );
+}
+
+/**
+ * One row of the seat roster. Whatever the student's account name currently
+ * is, or a plain fallback for a booking whose account has since been deleted:
+ * `bookings.studentId` is `on delete set null`, so an old seat can outlive the
+ * account that booked it.
+ */
+function SeatRow({ seat }: { seat: SeatRosterRow }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-canvas p-4">
+      <span className="text-[0.9375rem] font-semibold text-ink-900">
+        {seat.studentName ?? "Account no longer on file"}
+      </span>
+      <BookingStatusPill status={seat.status} />
+    </li>
   );
 }
 

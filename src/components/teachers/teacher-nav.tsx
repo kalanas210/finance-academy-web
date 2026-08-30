@@ -9,12 +9,13 @@ import {
   LayoutDashboard,
   MessageSquare,
   UserRound,
+  Wallet,
 } from "lucide-react";
 import { UnreadBadge } from "@/components/chat/unread-badge";
 import { cn } from "@/lib/utils";
 
 /**
- * The six places a teacher goes.
+ * The seven places a teacher goes.
  *
  * A plain underline rather than the shared `layoutId` the site header uses:
  * two motion elements answering to the same id would hand the header's marker
@@ -22,7 +23,9 @@ import { cn } from "@/lib/utils";
  * every page under /teacher.
  *
  * The order follows the order a teacher does things: who you are, what you
- * teach, when you teach it, who has booked you, and who is talking to you.
+ * teach, when you teach it, who has booked you, what that has earned them, and
+ * who is talking to you. Earnings sits after the schedule and before messages
+ * on purpose: it is what the schedule turns into once a lesson is paid for.
  */
 
 const LINKS = [
@@ -31,6 +34,7 @@ const LINKS = [
   { href: "/teacher/gigs", label: "Your lessons", icon: BookOpen },
   { href: "/teacher/availability", label: "Your availability", icon: Clock3 },
   { href: "/teacher/bookings", label: "Your schedule", icon: CalendarDays },
+  { href: "/teacher/earnings", label: "Earnings", icon: Wallet },
   { href: "/teacher/messages", label: "Messages", icon: MessageSquare },
 ] as const;
 

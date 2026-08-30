@@ -790,6 +790,254 @@ Four things S6 leaves for the client:
   duplicate while the previous one is open. If either becomes a problem it is a
   counter, not a redesign.
 
+## What S7 built, and the state of the whole build
+
+S7 was the closer: group classes, payouts, PayPal, an admin round-out, a QA
+pass, and this document's own deployment runbook. It was built as four
+parallel slices (groups, payouts, PayPal, admin/QA) against a contract one
+agent wrote up front, then assembled by an integrator who patched the one
+shared file the contract deliberately left untouched by any builder. What
+follows is what that whole session constrains, written after assembly and
+verification, not from the contract's plan alone.
+
+- **`booking_holds_slot_uidx` is now partial, and every one-to-one row's
+  behaviour is provably unchanged.** The double-booking guard S4 built stays a
+  unique index, not a row lock, for one-to-one lessons: `exclusive boolean not
+  null default true` on `booking_holds`, and the index now reads
+  `UNIQUE (teacher_profile_id, starts_at) WHERE exclusive = true`. Every hold
+  before S7 defaults to `exclusive = true`, so the index covers the exact same
+  rows it always did (verified against the live dev database before and after
+  migrating: identical row counts on `booking_holds`, `teacher_profiles` and
+  `ledger_entries`). A group **seat** hold is taken with `exclusive: false`,
+  which lifts it out of that index entirely and onto a second one,
+  `UNIQUE (teacher_profile_id, starts_at, student_id) WHERE exclusive = false`,
+  which stops the same student holding two seats of one occurrence but cannot
+  by itself cap an occurrence at its seat capacity, because a unique index can
+  only express "at most one", never "at most N". Do not add a third meaning to
+  `exclusive` or a second column that also implies exclusivity; every reader of
+  `booking_holds` (`busyIntervals`, `takeHold`, `fulfilPayment`) now has to
+  agree on this one flag.
+- **Seat capacity is a `SELECT ... FOR UPDATE` on `lesson_sessions` inside
+  `fulfilPayment`, not a second unique index.** A group occurrence's
+  `lesson_sessions` row is created up front, when the teacher schedules it
+  (`scheduleGroupOccurrence` in `src/lib/booking/groups.ts`), **before any seat
+  is sold**. That is what lets the capacity check be a plain row lock on a row
+  that already exists, rather than an advisory lock keyed on a value that might
+  not correspond to anything yet: lock the occurrence, count non-cancelled
+  `bookings` against `gigs.seat_capacity`, and refuse `occurrence_full` before
+  the row lock releases if the count has already reached capacity. Two webhook
+  deliveries for two different seats of the same class therefore serialise on
+  that one `SELECT`, which is the entire correctness argument and the reason
+  this is provably safe under concurrent purchases rather than merely unlikely
+  to fail: Postgres, not application code, is what makes the second delivery
+  wait and then count a total that already includes the first.
+- **`fulfilPayment` gained one branch, not a fifth writer.** A hold whose
+  `lesson_session_id` is set (a group seat) reuses that pre-existing session
+  under lock instead of inserting a fresh one; every other hold inserts a
+  session exactly as it always has. **The one line in the whole patch that is
+  easy to get backwards:** the replay branch that deletes an orphaned session
+  when a webhook repeats (`bookings.reference` already exists) must delete the
+  freshly-inserted session on a one-to-one replay, and **must never delete a
+  group seat's session**, because that session is a pre-existing occurrence
+  other students' bookings already depend on — deleting it would take down the
+  Whereby room under every other seat sold on that class. The guard is
+  `if (!hold.lessonSessionId) { delete ... }`, and it is the single most
+  important line S7 added to this function.
+- **A scheduled-but-unsold group occurrence is invisible to `busyIntervals`,
+  and one line in `startCheckout` closes the gap.** A class with no seats sold
+  yet has no `booking_holds` row, so the one-to-one availability engine cannot
+  see it is there. `scheduleGroupOccurrence` checks both `busyIntervals` and a
+  new `teacherHasGroupOccurrenceConflict` (`src/lib/booking/groups.ts`) before
+  letting a teacher schedule a class, and `startCheckout` runs the same
+  occurrence check, in the other direction, right after it finds a free slot
+  and before it takes a hold — otherwise a one-to-one booking could still land
+  on the same instant as an empty group class. Both checks are courtesy-level
+  (a few seconds can make either stale, the same tolerance `slotsForGig`
+  already lives with), and the row-locked count inside `fulfilPayment` is what
+  is actually authoritative. Do not remove either check thinking the other one
+  covers it; they run in opposite directions and neither implies the other.
+- **`src/lib/payouts.ts` computes the 7-day dispute window from
+  `bookings.starts_at`, and `fulfilPayment`'s existing `DISPUTE_WINDOW_MS`
+  (still 24 hours) is deliberately untouched.** `ledger_entries.available_at`
+  is stamped from that 24-hour constant and a refund's compensating row never
+  stamps it at all, so a payout query trusting that column would use the wrong
+  cutoff for every row and silently drop every refund from its arithmetic.
+  `PAYOUT_DISPUTE_WINDOW_MS` in `payouts.ts` is the one place the 7 days lives;
+  do not "fix" the fulfilment constant to 7 days thinking it helps this file,
+  it has no reader that cares either way.
+- **A payout batch excludes `simulated` and `manual` providers by construction,
+  in three separate places that all have to agree:** `eligibleLedgerRows`
+  (what a batch may claim), `ledgerTotalsForTeacher` (a teacher's own "you have
+  earned" figure), and `revenueByCurrency` deliberately does **not** exclude
+  them, because that panel answers "what has this platform sold", not "what is
+  owed", and hiding a demo booking from it would be a second, quieter wrong
+  number. `hasPayoutDetails(profile, currency)` in the same file is the one
+  definition of "enough to pay this teacher" — LKR needs branch and SWIFT/BIC
+  on top of name, bank and account number; everything else needs the three.
+  Do not write a second definition anywhere a payout screen renders a
+  teacher's readiness.
+- **`teacher_profiles` carries eight new payout columns, all nullable, and
+  `payout_notes` never reaches a teacher's own browser**, the same relationship
+  `admin_notes` already has to `review_note`. `profileForUser` already selects
+  a named column list rather than `select *`, so it excludes all eight by
+  construction; nobody needed to touch it for this, and nobody should widen it
+  to `select *` later without re-checking that fact.
+- **Bans and suspensions did not exist before S7.** The schema columns
+  (`suspended_at`, `suspended_reason`) and the read-side gate (`isSuspended()`)
+  had been sitting unused since S1; nothing anywhere set `user.status =
+  'suspended'`. `src/lib/user-actions.ts` is now that write, minimally:
+  `suspendUserAction` refuses an admin target, self-suspension, and a missing
+  reason; `reactivateUserAction` restores to `restricted` rather than `active`
+  when `consentStatus === 'pending'`, so lifting a suspension can never
+  accidentally wave through a 13-15 account whose parent has still never
+  approved the consent link. Both are audited (`user.suspended`,
+  `user.reactivated`). This is the one genuine audit-coverage gap the S7 scout
+  found; every other action CLAUDE.md's admin panel section promises
+  (approvals, recording views, refunds, payout-batch-paid) was already writing
+  its row correctly and needed no change.
+- **PayPal is a second way to pay the SAME hold Stripe's PaymentIntent is
+  created for, never a fifth checkout surface.** `paypalAvailableFor(region)`
+  in `src/lib/paypal.ts` is the one render-gating rule every surface calls —
+  it refuses `lk` before it even checks configuration, and it is checked again
+  server-side in `/api/paypal/create` as defence in depth beyond a button
+  simply not rendering. With either env var unset, checkout looks and behaves
+  exactly as it did before PayPal existed: confirmed by tracing the unset path
+  by hand, not merely by inspection. Its capture route
+  (`/api/paypal/capture`), not its webhook, is the primary path — a buyer's
+  approval calls it directly — and the webhook is a safety net for the gap
+  between "PayPal confirms the capture" and "this server finishes writing it".
+  Both call the same `fulfilPayment` every other provider uses, with the same
+  derived idempotency the offer-checkout path already established: nothing
+  about PayPal is a parallel writer.
+- **Refuse-vs-refund is decided per provider, not by one rule, because the
+  providers do not offer the same choice.** Stripe and PayPal both capture
+  automatically in the same call that reports success, so there is no
+  "refuse before the money moves" available for either: an `occurrence_full`
+  rejection triggers a synchronous, idempotency-keyed refund in the webhook
+  handler (Stripe) or the capture route and its webhook (PayPal). PayHere has
+  no refund API in this codebase at all, so its `occurrence_full` rejection
+  joins the same standing manual queue every other PayHere rejection already
+  does. Simulated and manual never move real money, so the question does not
+  apply to them; their rejection simply never creates a booking. **PayPal's
+  `PAYMENT.CAPTURE.REFUNDED` webhook event is handled and calls the same
+  `recordRefund` Stripe's `charge.refunded` handler does** — this was a real
+  gap found during assembly, not in the original plan: without it, a PayPal
+  refund (automatic or, later, manual) never updated this platform's own
+  `payments` row, so the refund queue
+  (`select * from payments where status = 'paid' and booking_id is null`)
+  would keep listing a payment already refunded.
+- **The production deployment is real infrastructure now, not only a
+  paragraph.** `next.config.ts` sets `output: "standalone"`; a three-stage
+  `Dockerfile` builds a small, non-root production image from it; and
+  `docker-compose.yml` — the SAME file local development already uses — grew
+  `app`, `caddy` and `migrate` services, every one of them behind a Compose
+  profile so a developer's plain `docker compose up -d` still means exactly
+  what it always meant. **`migrate` exists as its own service, building only
+  as far as the `builder` stage, because `app`'s pruned production image does
+  not carry `drizzle-kit` or `tsx`** — both are devDependencies nothing at
+  runtime imports, so Next's tracing correctly leaves them out of the
+  standalone bundle, and `docker compose run --rm app npm run db:migrate`
+  fails with `drizzle-kit: not found` if anyone tries it. All of this was
+  built and actually run, not only written: the image builds, the container
+  boots and answers `/api/status` with a real database connection over the
+  compose network, and the `migrate` service applied (as a no-op, since
+  already current) the live migration history against the real dev database.
+  See `LAUNCH.md` for the full runbook.
+
+Four things S7 leaves for the client:
+
+- **`/privacy` is still the S6 stopgap, and there is no `/terms` at all.**
+  Both need a lawyer's actual policy text before this goes live to real,
+  mostly-underage users. `LAUNCH.md` names this as a go-live checklist item
+  rather than inventing policy language here.
+- **AUD and USD payouts use the same plain bank-transfer CSV format as NZD**,
+  because the client has not named a separate route for either yet and
+  inventing a third format nobody asked for would be a guess dressed up as a
+  decision. `buildBankTransferCsv` in `src/lib/payouts.ts` is the one place
+  this would change.
+- **A live Whereby plan needs cloud recording confirmed enabled before
+  go-live**, or every finished lesson raises a "no recording" alert from day
+  one. This is a plan setting on Whereby's own dashboard, not a code change.
+- **Seeded mock teachers are still on `/teachers` until an admin deletes
+  them.** `LAUNCH.md` section 5 is the reminder and the exact steps; nothing
+  automatic removes them, on purpose, so launch content stays up for exactly
+  as long as someone deliberately wants it to.
+
+## What the closing QA and fix pass changed
+
+S7's four parallel slices were assembled and verified once already, but a
+second, adversarial pass over the diff plus a real browser sweep found five
+things worth a permanent note, because they were the kind of gap that only
+shows up when a group class is actually booked to capacity rather than read
+about in the code.
+
+- **Cancelling or rescheduling one seat of a group class no longer cancels the
+  class, or tears down the room, out from under the other seat-holders.**
+  This was the review's most serious finding, and it was real: a stale S4-era
+  comment in `cancelBookingAction` (`src/lib/booking-actions.ts`) had been
+  flagging exactly this since before groups existed, and S7 never came back to
+  it. Both actions now lock the shared `lesson_sessions` row
+  (`SELECT ... FOR UPDATE`, the same lock-then-count shape `fulfilPayment`
+  uses to sell seats) and count the OTHER live bookings on it before doing
+  anything destructive. Cancelling only ends the session and releases the room
+  when this was the last live seat; otherwise only this booking and its own
+  seat hold are touched. Rescheduling refuses outright with a named reason
+  ("shared class") whenever another confirmed seat exists, checked once as a
+  courtesy before the grid is even built and once more, under lock, before
+  `moveHold` is called - both reads happen before any write, so a refusal
+  here costs nothing to roll back. Verified live: booking two seats, cancelling
+  one, and confirming the survivor's lesson page still read "Scheduled" with
+  an intact room; then confirming a reschedule attempt on the surviving seat
+  was refused by name rather than silently moving the class.
+- **A public, unauthenticated request to `/teachers/[slug]` was loading every
+  teacher's bank details into the request.** `publicProfile` in
+  `src/lib/teacher-queries.ts` did a bare `.select()` against
+  `teacher_profiles`, which after S7 added eight payout columns meant an
+  anonymous page load already had them in memory even though nothing in the
+  template rendered them yet. It now selects a named, public-safe column list,
+  the same discipline `profileForUser` already holds itself to on the same
+  table.
+- **A student whose group class filled up mid-payment saw a one-to-one
+  "someone took that time" message**, and depending on the hold's exact state
+  when the poll landed could instead see the checkout read "pending" forever
+  or "expired" with a promise of a confirmation that will never come, because
+  the terminal rejections `fulfilPayment` already had before S7 (amount
+  mismatch, a vanished gig) reset the hold's status rather than deleting it,
+  and the status endpoint had no way to tell "still deciding" apart from
+  "decided, and it was no". `GET /api/checkout/[reference]/status` now checks
+  for an orphaned `payments` row (money moved, `booking_id` still null) ahead
+  of every hold-status branch, and reports it as "taken" - broadened to name
+  a full seat as well as a taken instant - regardless of what the hold itself
+  says. This fixes the ambiguity for every terminal rejection that resets a
+  hold rather than deleting it, not only the group case.
+- **The entire group-booking student journey S7 built was unreachable from
+  the site's own navigation.** `GigCard` (`src/components/teachers/gig-card.tsx`),
+  the call-to-action on every teacher's public profile, still carried an S4-era
+  line - `bookable = gig.type === "one_on_one" && gig.status === "live"` - and
+  a comment explicitly deferring group booking to "a later session". S7 built
+  `GroupCheckoutFlow`, the occurrence picker, the seats-remaining count and the
+  full-and-disabled state behind `/checkout/[gigId]`, and never noticed the
+  front door to it had not been opened: every group gig showed a static "Group
+  booking opens soon" pill forever, scheduled occurrences or not. Found only by
+  actually clicking through a teacher's profile as a student. Fixed by letting
+  any live gig through regardless of type; `GroupCheckoutFlow` already handles
+  "nothing scheduled yet" and "full" on its own. Verified live end to end
+  afterwards: two students booked the two seats of a scheduled class through
+  the public profile page, a third was refused server-side even calling the
+  API directly with the button's `disabled` attribute bypassed, and both the
+  teacher's lesson page and the admin session detail page listed both seats.
+- **Two stale comments were corrected** (`bookableGig` in
+  `src/lib/teacher-queries.ts`, and the "`.s7-contract.md`" reference in
+  `src/lib/booking/group-checkout.ts`, a scratch file the integrator deleted
+  at the end of the session) so a future reader is not sent looking for
+  something that no longer exists or no longer true.
+
+None of this touched the migration, the partial unique indexes, the
+simulated/manual payout exclusion, or the row-locked capacity count itself -
+every one of those was re-read and re-traced, not modified, because the task
+was to close gaps around them, not to relitigate a design that was already
+correct.
+
 ## Local development
 
 ```bash

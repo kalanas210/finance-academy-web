@@ -3,17 +3,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Banknote,
   Flag,
   LayoutDashboard,
   MessagesSquare,
   ShieldCheck,
   SlidersHorizontal,
+  Users,
   Video,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * The six places an admin actually goes.
+ * The eight places an admin actually goes.
  *
  * Styled to match the site header rather than inventing a second nav
  * language: same weight, same pine active colour, same lemon underline. An
@@ -29,8 +31,15 @@ const LINKS = [
      reasonably expect sign-ins, not video calls. The route keeps the schema's
      own word; the label uses the reader's. */
   { href: "/admin/sessions", label: "Lessons", icon: Video },
-  /* The two safety screens sit next to each other and before the pricing one,
-     because a report has a 48 hour clock on it and a price limit does not. */
+  /* Payouts sits with the other teacher-facing operational screens, right
+     after the lessons those payouts are earned from and before accounts
+     moves into safety territory. */
+  { href: "/admin/payouts", label: "Payouts", icon: Banknote },
+  /* Accounts, then the two safety screens, then the pricing one: a report has
+     a 48 hour clock on it and a price limit does not, and a suspension is the
+     one lever this screen has over an account already misbehaving in either
+     of the two queues beside it. */
+  { href: "/admin/users", label: "Accounts", icon: Users },
   { href: "/admin/reports", label: "Reports", icon: Flag },
   { href: "/admin/conversations", label: "Conversations", icon: MessagesSquare },
   { href: "/admin/guardrails", label: "Price limits", icon: SlidersHorizontal },
