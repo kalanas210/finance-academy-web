@@ -7,6 +7,7 @@ import { consents, user as userTable } from "@/lib/db/schema";
 /* The retention period a parent is being asked to agree to, read from the one
    constant the deletion sweep acts on. This page IS the promise. */
 import { RECORDING_RETENTION_DAYS } from "@/lib/whereby";
+import { Check } from "lucide-react";
 
 export const metadata: Metadata = {
   title: "Approve a student account",
@@ -115,7 +116,7 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
               },
             ].map((item) => (
               <li key={item.title} className="flex gap-3">
-                <span className="mt-[7px] size-2 shrink-0 rotate-45 bg-accent-400" />
+                <Check className="mt-[2px] size-4 shrink-0 text-brand-600" />
                 <span>
                   <span className="text-[0.9375rem] font-semibold text-ink-900">{item.title}. </span>
                   <span className="text-[0.9375rem] leading-relaxed text-ink-500">{item.copy}</span>

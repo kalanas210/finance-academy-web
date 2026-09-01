@@ -2,6 +2,7 @@ import { SectionHeading } from "@/components/ui/section-heading";
 import { Reveal } from "@/components/ui/reveal";
 import { regionContent } from "@/lib/region-content";
 import type { RegionId } from "@/lib/regions";
+import { Check } from "lucide-react";
 
 /**
  * The qualifications named back to the visitor.
@@ -30,10 +31,7 @@ export function RegionCurriculum({ region }: { region: RegionId }) {
                 <ul className="mt-5 space-y-3 border-t border-line pt-5">
                   {column.items.map((item) => (
                     <li key={item} className="flex items-start gap-3 text-[0.9rem] text-ink-700">
-                      <span
-                        aria-hidden
-                        className="mt-[7px] size-2 shrink-0 rotate-45 bg-accent-400"
-                      />
+                      <Check className="mt-[2px] size-4 shrink-0 text-brand-600" />
                       {item}
                     </li>
                   ))}

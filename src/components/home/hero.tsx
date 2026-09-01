@@ -87,8 +87,7 @@ export function Hero() {
                 transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
               >
                 {/* One quiet chip instead of a tracked-caps eyebrow. */}
-                <p className="inline-flex max-w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-[6px] border border-ink-900/10 bg-white/75 py-2 pl-3.5 pr-4 shadow-[var(--shadow-card)] backdrop-blur-sm">
-                  <span aria-hidden className="size-2 shrink-0 rotate-45 bg-accent-400" />
+                <p className="inline-flex mx-auto lg:mx-0 max-w-max items-center justify-center gap-3 rounded-full border border-ink-900/10 bg-white px-5 py-2 shadow-[var(--shadow-card)]">
                   <span className="text-[0.85rem] font-semibold text-pine-800">{slide.tag}</span>
                   <span aria-hidden className="hidden h-3.5 w-px bg-ink-900/15 sm:block" />
                   <span className="text-[0.85rem] font-medium text-ink-500">{slide.scope}</span>
