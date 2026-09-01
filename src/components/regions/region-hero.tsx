@@ -48,7 +48,7 @@ export function RegionHero({ region }: { region: RegionId }) {
       <div className="container-site flex flex-col-reverse lg:grid lg:grid-cols-2 gap-0 lg:gap-8 items-center lg:min-h-[min(600px,85svh)] pb-8 pt-0 lg:py-16">
         
         {/* Left Side: Content */}
-        <div className="relative z-10 flex flex-col justify-center items-center lg:items-start text-center lg:text-left w-[94%] sm:w-[94%] mx-auto lg:mx-0 lg:w-full max-w-[40rem] lg:max-w-none lg:pr-8 -mt-16 sm:-mt-20 lg:mt-0 bg-white/95 backdrop-blur-md lg:bg-transparent p-6 sm:p-8 lg:p-0 rounded-[2rem] lg:rounded-none shadow-[0_20px_40px_rgba(0,0,0,0.12)] lg:shadow-none border border-white/60 lg:border-transparent ring-1 ring-ink-900/5 lg:ring-0">
+        <div className="relative z-10 flex flex-col justify-center items-center lg:items-start text-center lg:text-left w-[94%] sm:w-[94%] mx-auto lg:mx-0 lg:w-full max-w-[40rem] lg:max-w-none lg:pr-8 -mt-24 sm:-mt-28 lg:mt-0 bg-white/95 backdrop-blur-md lg:bg-transparent p-6 sm:p-8 lg:p-0 rounded-[2rem] lg:rounded-none shadow-[0_20px_40px_rgba(0,0,0,0.12)] lg:shadow-none border border-white/60 lg:border-transparent ring-1 ring-ink-900/5 lg:ring-0">
           <div className="grid">
             <AnimatePresence initial={false}>
               <motion.div
@@ -59,12 +59,7 @@ export function RegionHero({ region }: { region: RegionId }) {
                 exit={{ opacity: 0, y: reduce ? 0 : -12 }}
                 transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
               >
-                <p className="inline-flex mx-auto lg:mx-0 max-w-max flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-full border border-ink-900/10 bg-white py-1.5 lg:py-2 px-4 lg:pl-3 lg:pr-4 shadow-[var(--shadow-card)]">
-                  {slide.isRegion ? (
-                    <RegionFlag id={region} className="h-4 w-6 shrink-0" />
-                  ) : (
-                    <span aria-hidden className="size-2 shrink-0 rotate-45 bg-accent-400" />
-                  )}
+                <p className="inline-flex mx-auto lg:mx-0 max-w-max flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-full border border-ink-900/10 bg-white py-1.5 lg:py-2 px-5 shadow-[var(--shadow-card)]">
                   <span className="text-[0.85rem] font-semibold text-pine-800">{slide.tag}</span>
                   <span aria-hidden className="hidden h-3.5 w-px bg-ink-900/15 sm:block" />
                   <span className="text-[0.85rem] font-medium text-ink-500">{slide.scope}</span>

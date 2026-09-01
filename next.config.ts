@@ -22,8 +22,19 @@ const nextConfig: NextConfig = {
    * larger than a fully traceable app's would be. Fixing the tracing itself
    * is a `src/lib/storage.ts` change outside S7's scope, flagged here for
    * whoever next has reason to touch that file.
+   *
+   * Only set this off Vercel. Vercel's own build pipeline assembles its
+   * Serverless Functions from `.next/next-server.js.nft.json`, and
+   * `output: "standalone"` changes how that file is produced, which makes
+   * Vercel's `onBuildComplete` step fail with
+   * `ENOENT: .next/next-server.js.nft.json` even though a plain `next build`
+   * with this same config succeeds everywhere else. `VERCEL` is set to `"1"`
+   * by Vercel's build environment automatically; nothing else needs to set
+   * it. This repo is not deployed to Vercel in production (see CLAUDE.md),
+   * but a Vercel project stays hooked to this GitHub repo for preview
+   * builds, and this keeps those green too.
    */
-  output: "standalone",
+  output: process.env.VERCEL ? undefined : "standalone",
   /**
    * `/book` was the single-tutor booking wizard. The marketplace replaces it
    * with a teacher list that leads to /checkout/<gigId>, so the old URL has no

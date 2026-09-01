@@ -16,7 +16,7 @@ export const heroSlides = [
     scope: "NCEA · HSC · VCE",
     title: "Strong foundations start",
     accent: "in the school classroom",
-    copy: "Friendly one-to-one coaching in Commerce, Accounting, Economics and Business Studies for school students across New Zealand and Australia.",
+    copy: "Friendly one-to-one coaching in Commerce, Accounting, Economics and Business Studies for school students.",
   },
   {
     stage: "University",
@@ -25,7 +25,7 @@ export const heroSlides = [
     scope: "BCom · BBus · MBA",
     title: "Master Commerce, Accounting & Finance",
     accent: "at university level",
-    copy: "Subject-by-subject coaching mapped to your own degree, from first-year fundamentals through to final-year corporate finance.",
+    copy: "Subject-by-subject coaching mapped to your own degree, from first-year fundamentals through to corporate finance.",
   },
   {
     stage: "Professional",
@@ -34,7 +34,7 @@ export const heroSlides = [
     scope: "CIMA Certificate to Strategic",
     title: "Earn your professional qualification",
     accent: "with an international finance leader",
-    copy: "Complete CIMA preparation, from objective tests to full case study coaching, guided by 20+ years of real industry experience.",
+    copy: "Complete CIMA preparation, from objective tests to full case study coaching, guided by real industry experience.",
   },
   {
     stage: "Career",

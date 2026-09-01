@@ -41,7 +41,7 @@ export const REGION_CONTENT: Record<RegionId, RegionContent> = {
     eyebrow: "Tutoring in New Zealand",
     title: "NCEA Commerce and Accounting,",
     accent: "taught the way it is assessed",
-    copy: "One-to-one coaching for New Zealand students in Accounting, Economics and Business Studies, from Year 9 through to NCEA Level 3 and Scholarship, in your own time zone.",
+    copy: "One-to-one coaching for New Zealand students in Accounting, Economics and Business Studies, from Year 9 through to NCEA Level 3.",
     metaTitle: "Online Tutoring in New Zealand",
     metaDescription:
       "One-to-one Commerce, Accounting and Economics tutoring for New Zealand students, from Year 9 to NCEA Level 3 and Cambridge, with prices in New Zealand dollars.",
@@ -86,7 +86,7 @@ export const REGION_CONTENT: Record<RegionId, RegionContent> = {
     eyebrow: "Tutoring in Australia",
     title: "HSC, VCE and QCE Business and Accounting,",
     accent: "with a tutor who knows the marking",
-    copy: "One-to-one coaching for Australian students in Accounting, Economics and Business Studies, from Year 7 through to the final year of HSC, VCE and QCE.",
+    copy: "One-to-one coaching for Australian students in Accounting, Economics and Business Studies, from Year 7 to the final year.",
     metaTitle: "Online Tutoring in Australia",
     metaDescription:
       "One-to-one Commerce, Accounting and Economics tutoring for Australian students across HSC, VCE and QCE, with prices in Australian dollars.",
@@ -130,7 +130,7 @@ export const REGION_CONTENT: Record<RegionId, RegionContent> = {
     eyebrow: "Tutoring in Sri Lanka",
     title: "O/L and A/L Commerce,",
     accent: "in the medium you study in",
-    copy: "One-to-one coaching for Sri Lankan students from the Grade 5 scholarship through Ordinary Level and Advanced Level, local and London syllabus, in Sinhala, Tamil or English.",
+    copy: "One-to-one coaching for Sri Lankan students across Ordinary Level and Advanced Level, local and London syllabus, in Sinhala, Tamil or English.",
     metaTitle: "Online Tutoring in Sri Lanka",
     metaDescription:
       "One-to-one Commerce, Accounting and Business Studies tutoring for Sri Lankan students across the Grade 5 scholarship, O/L and A/L, local and London syllabus, priced in rupees.",
@@ -174,7 +174,7 @@ export const REGION_CONTENT: Record<RegionId, RegionContent> = {
     eyebrow: "Wherever you are",
     title: "Cambridge and IB Commerce,",
     accent: "from anywhere in the world",
-    copy: "One-to-one coaching in Accounting, Economics and Business for students following Cambridge IGCSE, AS and A2, or the International Baccalaureate, at a time that works in your own time zone.",
+    copy: "One-to-one coaching in Accounting, Economics and Business for students following Cambridge IGCSE, A-Levels or the IB.",
     metaTitle: "Online Commerce and Accounting Tutoring",
     metaDescription:
       "One-to-one Cambridge IGCSE, AS, A2 and International Baccalaureate tutoring in Accounting, Economics and Business, from anywhere in the world, priced in US dollars.",
