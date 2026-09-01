@@ -125,7 +125,7 @@ function resolve(area: StorageArea, key: string) {
 
   /* Belt and braces. The regex already forbids "..", but a path that escapes
      the root must never be opened, whatever the reason. */
-  if (!full.startsWith(path.resolve(root) + path.sep)) {
+  if (!full.startsWith(path.resolve(/*turbopackIgnore: true*/ root) + path.sep)) {
     throw new Error("Refusing to resolve a storage key outside its root");
   }
   return full;
@@ -175,14 +175,14 @@ export async function open(area: StorageArea, key: string) {
   }
 
   try {
-    const info = await stat(full);
+    const info = await stat(/*turbopackIgnore: true*/ full);
     if (!info.isFile()) return null;
 
     /* readableWebStream() is the streaming API the Next 16 docs use for
        returning a file from a Route Handler, and it hands back the Web
        ReadableStream a Response wants without the file ever being held whole
        in memory. The handle closes when the stream is fully read. */
-    const handle = await openFile(full);
+    const handle = await openFile(/*turbopackIgnore: true*/ full);
     const body = handle.readableWebStream() as ReadableStream<Uint8Array>;
     return { body, size: info.size };
   } catch {
