@@ -168,14 +168,7 @@
     color: var(--color-pine-700);
   }
 
-  .eyebrow::before {
-    content: "";
-    width: 8px;
-    height: 8px;
-    flex-shrink: 0;
-    background: var(--color-accent-400);
-    transform: rotate(45deg);
-  }
+
 
   .eyebrow-onDark { color: rgba(255, 255, 255, .92); }
 

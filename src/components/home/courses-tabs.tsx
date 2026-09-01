@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { ArrowUpRight, Check } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowUpRight } from "lucide-react";
 import { courseGroups } from "@/lib/content";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { Arrow, ButtonLink } from "@/components/ui/button";
@@ -14,31 +14,31 @@ export function CoursesTabs() {
   const group = courseGroups.find((g) => g.id === active) ?? courseGroups[0];
 
   return (
-    <section id="courses" className="relative bg-white py-20 lg:py-28">
-      <div className="container-site">
-        <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+    <section id="courses" className="relative bg-canvas py-20 lg:py-28">
+      {/* Soft background glow to contrast with cards */}
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--color-brand-50)_0%,_transparent_70%)] opacity-70 pointer-events-none" />
+
+      <div className="container-site relative z-10">
+        <div className="flex flex-col items-center text-center">
           <SectionHeading
-            eyebrow="Courses"
+            align="center"
             title={
               <>
-                Coaching built around <span className="text-brand-600">your syllabus</span>
+                Coaching built around <br className="hidden sm:block" />
+                <span className="text-pine-700">your syllabus</span>
               </>
             }
             copy="School commerce subjects, university degrees, the full CIMA pathway and professional development, each delivered one-to-one and mapped to your own course outline."
+            className="max-w-3xl"
           />
-          <Reveal delay={0.1}>
-            <ButtonLink href="/courses" variant="outline" size="lg">
-              View full course list <Arrow />
-            </ButtonLink>
-          </Reveal>
         </div>
 
         {/* Tabs */}
-        <Reveal delay={0.08} className="mt-12">
+        <Reveal delay={0.08} className="mt-10 flex justify-center">
           <div
             role="tablist"
             aria-label="Course categories"
-            className="-mx-1 flex flex-wrap gap-2 px-1 pb-1"
+            className="inline-flex flex-wrap justify-center gap-3 p-2 bg-white/40 backdrop-blur-sm rounded-full border border-white/60 shadow-sm"
           >
             {courseGroups.map((g) => {
               const isActive = g.id === active;
@@ -49,79 +49,90 @@ export function CoursesTabs() {
                   aria-selected={isActive}
                   onClick={() => setActive(g.id)}
                   className={cn(
-                    "relative shrink-0 rounded-[5px] px-5 py-3 text-sm font-semibold transition-colors duration-200",
-                    isActive ? "text-white" : "text-ink-500 hover:text-ink-900",
+                    "relative shrink-0 rounded-full px-6 py-2.5 text-[0.95rem] font-medium transition-colors duration-200",
+                    isActive ? "text-pine-950" : "text-ink-600 hover:text-ink-900"
                   )}
                 >
-                  {isActive ? (
+                  {isActive && (
                     <motion.span
-                      layoutId="course-tab"
-                      className="absolute inset-0 rounded-full bg-pine-800"
-                      transition={{ type: "spring", stiffness: 380, damping: 34 }}
+                      layoutId="course-tab-pill"
+                      className="absolute inset-0 rounded-full bg-accent-400 shadow-sm"
+                      transition={{ type: "spring", stiffness: 400, damping: 30 }}
                     />
-                  ) : (
-                    <span className="absolute inset-0 rounded-full border border-line" />
                   )}
-                  <span className="relative">{g.label}</span>
+                  <span className="relative z-10">{g.label}</span>
                 </button>
               );
             })}
           </div>
         </Reveal>
 
-        {/* Panel */}
-        <Reveal delay={0.12} className="mt-6">
-          <div className="overflow-hidden rounded-2xl border border-line bg-canvas shadow-[var(--shadow-card)]">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={group.id}
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <div className="border-b border-line bg-white px-6 py-7 sm:px-9">
-                  <p className="text-[0.9rem] font-semibold text-brand-600">{group.tagline}</p>
-                  <p className="mt-3 max-w-3xl text-[1.0625rem] leading-relaxed text-ink-700">
-                    {group.blurb}
-                  </p>
-                </div>
+        {/* Cards Panel */}
+        <div className="mt-12 min-h-[450px]">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={group.id}
+              initial={{ opacity: 0, y: 20, filter: "blur(4px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -20, filter: "blur(4px)" }}
+              transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {/* Group description */}
+              <div className="text-center mb-10 max-w-2xl mx-auto">
+                <span className="inline-block px-3 py-1 bg-brand-100 text-brand-700 rounded-full text-xs font-bold uppercase tracking-wider mb-3">
+                  {group.tagline}
+                </span>
+                <p className="text-[1.05rem] text-ink-600 leading-relaxed">
+                  {group.blurb}
+                </p>
+              </div>
 
-                <div className="grid divide-y divide-line lg:grid-cols-3 lg:divide-x lg:divide-y-0">
-                  {group.columns.map((col) => (
-                    <div key={col.heading} className="px-6 py-8 sm:px-9">
-                      <h3 className="font-sans text-[0.9rem] font-semibold text-pine-700">
-                        {col.heading}
-                      </h3>
-                      <ul className="mt-5 space-y-3">
+              {/* 3 Columns as Floating Cards */}
+              <div className="grid gap-6 md:grid-cols-3">
+                {group.columns.map((col, idx) => {
+                  return (
+                    <div 
+                      key={col.heading} 
+                      className="group relative flex flex-col rounded-3xl bg-white p-8 shadow-[var(--shadow-card)] border border-line transition-all duration-300 hover:shadow-[var(--shadow-lift)] hover:-translate-y-1"
+                    >
+                      <div className="flex items-start justify-between mb-6">
+                        <h3 className="font-sans text-[1.2rem] font-semibold text-pine-900 leading-tight">
+                          {col.heading}
+                        </h3>
+                      </div>
+                      
+                      <ul className="space-y-3.5 flex-1">
                         {col.items.map((item) => (
                           <li
                             key={item}
-                            className="flex items-start gap-2.5 text-[0.9375rem] text-ink-800"
+                            className="flex items-start gap-3 text-[0.95rem] text-ink-700 leading-snug"
                           >
-                            <span className="mt-[3px] grid size-4 shrink-0 place-items-center rounded-full bg-brand-100 text-brand-700">
-                              <Check className="size-2.5" strokeWidth={3.5} />
-                            </span>
+                            <span className="mt-[6px] size-2 shrink-0 rounded-full bg-accent-400" />
                             {item}
                           </li>
                         ))}
                       </ul>
                     </div>
-                  ))}
-                </div>
+                  );
+                })}
+              </div>
 
-                <div className="flex flex-col gap-4 border-t border-line bg-white px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-9">
-                  <p className="text-sm text-ink-500">
-                    Not sure which pathway fits? Start with a free 30-minute discovery session.
-                  </p>
+              <div className="mt-12 flex flex-col sm:flex-row items-center justify-center gap-6">
+                <p className="text-sm text-ink-500 font-medium">
+                  Not sure which pathway fits? Start with a free discovery session.
+                </p>
+                <div className="flex gap-4">
+                  <ButtonLink href="/courses" variant="outline" size="sm">
+                    View all courses
+                  </ButtonLink>
                   <ButtonLink href="/teachers" size="sm">
                     Book now <ArrowUpRight className="size-4" />
                   </ButtonLink>
                 </div>
-              </motion.div>
-            </AnimatePresence>
-          </div>
-        </Reveal>
+              </div>
+            </motion.div>
+          </AnimatePresence>
+        </div>
       </div>
     </section>
   );
