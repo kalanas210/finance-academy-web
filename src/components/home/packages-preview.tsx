@@ -1,9 +1,12 @@
 import { Check } from "lucide-react";
-import { packages } from "@/lib/packages";
+import Image from "next/image";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { Reveal } from "@/components/ui/reveal";
 import { Arrow, ButtonLink } from "@/components/ui/button";
 import type { RegionId } from "@/lib/regions";
+import { getDb } from "@/lib/db";
+import { gigs, teacherProfiles } from "@/lib/db/schema";
+import { and, eq, desc } from "drizzle-orm";
 
 const gradients = [
   "bg-gradient-to-br from-indigo-500 to-purple-600",
@@ -11,15 +14,22 @@ const gradients = [
   "bg-gradient-to-br from-teal-400 to-emerald-500",
 ];
 
-const teacherAvatars = [
-  { name: "Sarah Jenkins", label: "Taught by Sarah J." },
-  { name: "Michael Chen", label: "Taught by Michael C." },
-  { name: "Olivia Davis", label: "Taught by Olivia D." },
-];
+export async function PackagesPreview({ region }: { region?: RegionId }) {
+  const db = getDb();
+  if (!db) return null;
 
-export function PackagesPreview({ region }: { region?: RegionId }) {
-  // Use the focus group packages for this section
-  const featured = packages.filter((p) => p.group === "focus").slice(0, 3);
+  // Fetch 3 live gigs with their teacher profiles
+  const featured = await db
+    .select({
+      gig: gigs,
+      teacher: teacherProfiles,
+    })
+    .from(gigs)
+    .innerJoin(teacherProfiles, eq(gigs.teacherProfileId, teacherProfiles.id))
+    .where(and(eq(gigs.status, "live"), eq(teacherProfiles.status, "approved")))
+    .limit(3);
+
+  if (featured.length === 0) return null;
 
   return (
     <section id="packages" className="bg-white py-20 lg:py-28">
@@ -38,10 +48,9 @@ export function PackagesPreview({ region }: { region?: RegionId }) {
         </div>
 
         <div className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {featured.map((p, i) => {
-            const avatar = teacherAvatars[i % teacherAvatars.length];
+          {featured.map(({ gig, teacher }, i) => {
             return (
-              <Reveal key={p.id} delay={i * 0.08} className="h-full">
+              <Reveal key={gig.id} delay={i * 0.08} className="h-full">
                 <div className="group relative flex h-full flex-col overflow-hidden rounded-[1.25rem] bg-white shadow-[var(--shadow-card)] ring-1 ring-line transition-all duration-300 hover:-translate-y-1 hover:shadow-[var(--shadow-lift)]">
                   {/* Abstract Gradient Banner */}
                   <div className={`h-36 w-full ${gradients[i % gradients.length]} relative overflow-hidden`}>
@@ -50,38 +59,53 @@ export function PackagesPreview({ region }: { region?: RegionId }) {
                   
                   <div className="flex flex-1 flex-col p-7">
                     <h3 className="text-[1.35rem] font-bold leading-tight text-pine-950">
-                      {p.name}
+                      {gig.title}
                     </h3>
-                    <p className="mt-3 text-[0.95rem] leading-relaxed text-ink-600">
-                      {p.summary}
+                    <p className="mt-3 text-[0.95rem] leading-relaxed text-ink-600 line-clamp-2">
+                      {gig.description || "Join this comprehensive course."}
                     </p>
                     
                     <ul className="mt-6 space-y-3 flex-1">
-                      {p.includes.slice(0, 3).map((item) => (
-                        <li key={item} className="flex items-start gap-2.5 text-[0.9rem] text-ink-700">
+                      <li className="flex items-start gap-2.5 text-[0.9rem] text-ink-700">
+                        <span className="mt-1 grid size-4 shrink-0 place-items-center rounded-full bg-brand-100 text-brand-600">
+                          <Check className="size-2.5" strokeWidth={3} />
+                        </span>
+                        <span>{gig.subject}</span>
+                      </li>
+                      <li className="flex items-start gap-2.5 text-[0.9rem] text-ink-700">
+                        <span className="mt-1 grid size-4 shrink-0 place-items-center rounded-full bg-brand-100 text-brand-600">
+                          <Check className="size-2.5" strokeWidth={3} />
+                        </span>
+                        <span>{gig.durationMinutes} minutes per session</span>
+                      </li>
+                      {gig.type === "group" && gig.seatCapacity && (
+                        <li className="flex items-start gap-2.5 text-[0.9rem] text-ink-700">
                           <span className="mt-1 grid size-4 shrink-0 place-items-center rounded-full bg-brand-100 text-brand-600">
                             <Check className="size-2.5" strokeWidth={3} />
                           </span>
-                          <span>{item}</span>
+                          <span>Small group ({gig.seatCapacity} seats)</span>
                         </li>
-                      ))}
+                      )}
                     </ul>
 
                     {/* Teacher Avatar Row */}
                     <div className="mt-8 flex items-center gap-3 border-t border-line pt-5">
-                      <div className="grid size-10 place-items-center rounded-full bg-pine-900/10 text-pine-900/30 overflow-hidden shrink-0">
-                        <svg className="size-6" fill="currentColor" viewBox="0 0 24 24">
-                          <path d="M24 20.993V24H0v-2.996A14.977 14.977 0 0112.004 15c4.904 0 9.26 2.354 11.996 5.993zM16.002 8.999a4 4 0 11-8 0 4 4 0 018 0z" />
-                        </svg>
+                      <div className="relative grid size-10 place-items-center rounded-full bg-pine-900/10 text-pine-900/30 overflow-hidden shrink-0">
+                        <Image
+                          src={teacher.photoPath ? `/api/uploads/profiles/${teacher.photoPath.replace("profiles/", "")}` : `/images/avatars/avatar-${(i % 4) + 1}.jpg`}
+                          alt={teacher.displayName}
+                          fill
+                          className="object-cover"
+                        />
                       </div>
                       <div>
-                        <p className="text-[0.9rem] font-bold text-pine-950">{avatar.name}</p>
-                        <p className="text-[0.8rem] text-ink-500">{avatar.label}</p>
+                        <p className="text-[0.9rem] font-bold text-pine-950">{teacher.displayName}</p>
+                        <p className="text-[0.8rem] text-ink-500">Taught by {teacher.displayName.split(' ')[0]}</p>
                       </div>
                     </div>
 
                     <div className="mt-6">
-                      <ButtonLink href={`/courses#${p.id}`} variant="outline" className="w-full justify-center">
+                      <ButtonLink href={`/teachers/${teacher.slug}/${gig.slug}`} variant="outline" className="w-full justify-center">
                         View details
                       </ButtonLink>
                     </div>
