@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Mail, MapPin, Phone } from "lucide-react";
-import { FacebookIcon, LemonMark, LinkedinIcon, YoutubeIcon } from "@/components/ui/brand-icons";
+import { FacebookIcon, LinkedinIcon, YoutubeIcon } from "@/components/ui/brand-icons";
 import { accountNav, nav, regions, site, teachersNav, teachNav } from "@/lib/site";
 import { Arrow } from "@/components/ui/button";
 
@@ -52,37 +52,47 @@ export function SiteFooter() {
         {/* Columns */}
         <div className="grid gap-12 py-16 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1.2fr]">
           <div>
-            <div className="flex items-center gap-3">
-              <LemonMark className="size-9 shrink-0" />
-              <div className="flex flex-col leading-none">
-                <span className="text-[1.3rem] font-semibold tracking-[-0.03em]">
+            <div className="flex items-center gap-4">
+              <Image
+                src="/logo.jpeg"
+                alt="Lemon Learning"
+                width={1254}
+                height={1254}
+                className="size-16 shrink-0 rounded-[8px] object-contain shadow-sm"
+              />
+              <div className="flex flex-col leading-tight">
+                <span className="text-[1.35rem] font-bold tracking-tight text-white">
                   Lemon Learning
                 </span>
-                <span className="mt-1.5 text-[0.5rem] font-bold uppercase tracking-[0.24em] text-accent-300/90">
+                <span className="mt-1 text-[0.55rem] font-bold uppercase tracking-[0.25em] text-accent-300">
                   School · University · Professional
                 </span>
               </div>
             </div>
-            <p className="mt-6 max-w-sm text-[0.85rem] leading-[1.75] text-[#a3b3a8]">
+            <p className="mt-7 max-w-sm text-[0.85rem] leading-[1.75] text-[#a3b3a8]">
               One-to-one coaching in Commerce, Accounting, Finance and CIMA, from the school
               classroom to professional qualifications, led by an international finance executive
               with more than 20 years of industry experience.
             </p>
-            <p className="mt-6 inline-flex border border-white/18 px-3 py-2.5 text-[0.72rem] font-semibold tracking-[0.08em] text-accent-300">
-              FCPA · FCMA · CGMA · MBA
-            </p>
-            <div className="mt-6 flex flex-wrap gap-2">
+            
+            <div className="mt-7">
+              <span className="inline-flex items-center rounded-full bg-accent-400/10 px-4 py-2 text-[0.75rem] font-bold tracking-[0.1em] text-accent-300 ring-1 ring-accent-400/20">
+                FCPA · FCMA · CGMA · MBA
+              </span>
+            </div>
+
+            <div className="mt-6 flex flex-wrap gap-2.5">
               {regions.map((r) => (
                 <span
                   key={r.name}
-                  className="flex items-center gap-2 border border-white/12 px-3 py-1.5 text-[0.7rem] font-medium text-white/70"
+                  className="flex items-center gap-2 rounded-full bg-white/5 px-3 py-1.5 text-[0.75rem] font-medium text-white/80 transition-colors hover:bg-white/10 ring-1 ring-white/10"
                 >
                   <Image
                     src={r.flag}
                     alt=""
                     width={18}
                     height={13}
-                    className="h-3 w-4 object-cover"
+                    className="h-[14px] w-[20px] rounded-[3px] object-cover shadow-sm"
                   />
                   {r.name}
                 </span>
