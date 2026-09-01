@@ -2,8 +2,8 @@ import { cache } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { BadgeCheck, ExternalLink, Languages, MapPin, PlayCircle } from "lucide-react";
-import { PageHero } from "@/components/layout/page-hero";
+import { BadgeCheck, ExternalLink, Languages, MapPin, PlayCircle, ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { Reveal } from "@/components/ui/reveal";
 import { Empty, Pill } from "@/components/ui/panel";
@@ -123,119 +123,142 @@ export default async function TeacherProfilePage({
   const [region, viewer] = await Promise.all([getRegion(), getCurrentUser()]);
 
   return (
-    <>
-      <PageHero
-        breadcrumb={profile.displayName}
-        eyebrow="Teacher"
-        title={profile.displayName}
-        copy={profile.headline ?? undefined}
-      >
-        <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-5">
-          {profile.photoPath ? (
-            <Image
-              src={`/api/uploads/profiles/${profile.photoPath.replace("profiles/", "")}`}
-              alt=""
-              width={160}
-              height={160}
-              className="size-20 rounded-full object-cover shadow-[var(--shadow-card)] ring-4 ring-white"
-            />
-          ) : (
-            <span
-              aria-hidden
-              className="grid size-20 place-items-center rounded-full bg-accent-200 text-[1.25rem] font-bold text-pine-900 ring-4 ring-white"
-            >
-              {initials(profile.displayName)}
-            </span>
-          )}
+    <>      <section className="relative overflow-hidden border-b border-line bg-canvas-2 pt-[100px] pb-16 lg:pt-[120px] lg:pb-24">
+        <div className="bg-dots absolute inset-0 opacity-60" />
+        <div className="absolute inset-0 bg-[linear-gradient(90deg,var(--color-canvas-2)_20%,rgba(243,241,226,.3)_75%)]" />
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Seeded example content never claims to have been verified. */}
-            {profile.isMock ? (
-              <Pill tone="muted">Example profile</Pill>
-            ) : profile.verifiedAt ? (
-              <Pill tone="ok">
-                <BadgeCheck className="size-3.5" />
-                Verified
-              </Pill>
-            ) : null}
-            {profile.country ? (
-              <Pill>
-                <MapPin className="size-3.5" />
-                {countryLabel(profile.country)}
-              </Pill>
-            ) : null}
-            {profile.languages.length ? (
-              <Pill>
-                <Languages className="size-3.5" />
-                {profile.languages.join(", ")}
-              </Pill>
-            ) : null}
+        <div className="container-site relative">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[0.78rem] text-ink-400 mb-8">
+            <Link href="/" className="transition-colors hover:text-ink-900">Home</Link>
+            <ChevronRight className="size-3.5" />
+            <Link href="/teachers" className="transition-colors hover:text-ink-900">Teachers</Link>
+            <ChevronRight className="size-3.5" />
+            <span className="text-ink-700">{profile.displayName}</span>
+          </nav>
+
+          <div className="grid gap-10 lg:grid-cols-[320px_1fr] items-start">
+            <Reveal>
+              <div className="relative aspect-[4/5] w-full max-w-[320px] overflow-hidden rounded-2xl bg-pine-900/5 shadow-[var(--shadow-card)] ring-4 ring-white">
+                <Image
+                  src={profile.photoPath ? `/api/uploads/profiles/${profile.photoPath.replace("profiles/", "")}` : `/images/avatars/avatar-${(Math.abs(profile.displayName.split('').reduce((h, c) => c.charCodeAt(0) + ((h << 5) - h), 0)) % 4) + 1}.jpg`}
+                  alt={profile.displayName}
+                  fill
+                  className="object-cover"
+                />
+              </div>
+            </Reveal>
+
+            <Reveal delay={0.1}>
+              <div className="pt-4">
+                <p className="eyebrow">Teacher Profile</p>
+                <h1 className="mt-4 text-[clamp(2rem,5vw,3.5rem)] leading-tight text-pine-950 font-sans tracking-tight">
+                  {profile.displayName}
+                </h1>
+                
+                {profile.headline && (
+                  <p className="mt-5 max-w-2xl text-[1.125rem] leading-relaxed text-ink-600">
+                    {profile.headline}
+                  </p>
+                )}
+
+                <div className="mt-8 flex flex-wrap items-center gap-3">
+                  {profile.isMock ? (
+                    <Pill tone="muted">Example profile</Pill>
+                  ) : profile.verifiedAt ? (
+                    <Pill tone="ok">
+                      <BadgeCheck className="size-4" />
+                      Verified
+                    </Pill>
+                  ) : null}
+                  {profile.country ? (
+                    <Pill>
+                      <MapPin className="size-4" />
+                      {countryLabel(profile.country)}
+                    </Pill>
+                  ) : null}
+                  {profile.languages.length ? (
+                    <Pill>
+                      <Languages className="size-4" />
+                      {profile.languages.join(", ")}
+                    </Pill>
+                  ) : null}
+                </div>
+              </div>
+            </Reveal>
           </div>
         </div>
-      </PageHero>
+      </section>
 
-      <section className="py-20 lg:py-24">
+      <section className="py-20 lg:py-28 bg-white">
         <div className="container-site">
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid gap-12 lg:grid-cols-3">
             <Reveal className="lg:col-span-2">
-              <div className="h-full rounded-2xl border border-line bg-white p-6 shadow-[var(--shadow-card)] sm:p-8">
-                <h2 className="text-[1.125rem]">About {firstName}</h2>
+              <div className="prose prose-lg max-w-none text-ink-700">
+                <h2 className="text-[1.5rem] font-bold text-pine-950 mb-6">About {firstName}</h2>
                 {profile.bio ? (
-                  <p className="mt-5 whitespace-pre-line text-[1.0625rem] leading-relaxed text-ink-700">
+                  <div className="whitespace-pre-line leading-relaxed text-[1.0625rem]">
                     {profile.bio}
-                  </p>
+                  </div>
                 ) : (
-                  <p className="mt-5 text-[1.0625rem] leading-relaxed text-ink-500">
+                  <p className="text-[1.0625rem] italic text-ink-500">
                     {firstName} has not written an introduction yet. The lessons below say what is
                     on offer, and you can always ask before you book.
                   </p>
                 )}
 
                 {videoUrl ? (
-                  <a
-                    href={videoUrl}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="mt-7 inline-flex items-center gap-2 rounded-[6px] border border-line-strong bg-canvas px-4 py-2.5 text-[0.875rem] font-semibold text-ink-900 transition-colors hover:border-brand-500 hover:text-brand-700"
-                  >
-                    <PlayCircle className="size-[18px] text-brand-600" />
-                    Watch the introduction
-                    <ExternalLink className="size-3.5 text-ink-400" />
-                  </a>
+                  <div className="mt-10">
+                    <a
+                      href={videoUrl}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="inline-flex items-center gap-2 rounded-xl bg-brand-50 hover:bg-brand-100 border border-brand-200 px-6 py-3.5 text-[0.95rem] font-semibold text-brand-700 transition-colors"
+                    >
+                      <PlayCircle className="size-5" />
+                      Watch introduction video
+                      <ExternalLink className="size-4 opacity-50" />
+                    </a>
+                  </div>
                 ) : null}
               </div>
             </Reveal>
 
             <Reveal delay={0.08}>
-              <div className="h-full rounded-2xl border border-line bg-white p-6 shadow-[var(--shadow-card)] sm:p-8">
-                <h2 className="text-[1.125rem]">Teaches</h2>
+              <div className="rounded-[1.5rem] bg-canvas-2 p-8 shadow-[var(--shadow-card)] border border-line">
+                <h2 className="text-[1.25rem] font-bold text-pine-950 border-b border-line pb-4 mb-6">Specialties</h2>
 
-                <h3 className="mt-5 text-[0.8rem] font-semibold text-ink-700">Subjects</h3>
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  {profile.subjects.length ? (
-                    profile.subjects.map((subject) => <Pill key={subject}>{subject}</Pill>)
-                  ) : (
-                    <p className="text-[0.875rem] text-ink-400">Not listed yet.</p>
-                  )}
+                <div className="space-y-8">
+                  <div>
+                    <h3 className="text-[0.85rem] font-bold uppercase tracking-wider text-pine-900/60 mb-3">Subjects</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {profile.subjects.length ? (
+                        profile.subjects.map((subject) => <Pill key={subject}>{subject}</Pill>)
+                      ) : (
+                        <p className="text-[0.9rem] text-ink-400">Not listed yet.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="text-[0.85rem] font-bold uppercase tracking-wider text-pine-900/60 mb-3">Curricula</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {profile.curricula.length ? (
+                        profile.curricula.map((curriculum) => <Pill key={curriculum}>{curriculum}</Pill>)
+                      ) : (
+                        <p className="text-[0.9rem] text-ink-400">Not listed yet.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {profile.languages.length ? (
+                    <div>
+                      <h3 className="text-[0.85rem] font-bold uppercase tracking-wider text-pine-900/60 mb-2">Languages</h3>
+                      <p className="text-[1rem] font-medium text-pine-950">
+                        {profile.languages.join(", ")}
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
-
-                <h3 className="mt-6 text-[0.8rem] font-semibold text-ink-700">Curricula</h3>
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  {profile.curricula.length ? (
-                    profile.curricula.map((curriculum) => <Pill key={curriculum}>{curriculum}</Pill>)
-                  ) : (
-                    <p className="text-[0.875rem] text-ink-400">Not listed yet.</p>
-                  )}
-                </div>
-
-                {profile.languages.length ? (
-                  <>
-                    <h3 className="mt-6 text-[0.8rem] font-semibold text-ink-700">Languages</h3>
-                    <p className="mt-2.5 text-[0.9375rem] text-ink-800">
-                      {profile.languages.join(", ")}
-                    </p>
-                  </>
-                ) : null}
               </div>
             </Reveal>
           </div>
