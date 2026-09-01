@@ -30,8 +30,8 @@ export function WhyLemonLearning() {
             <div className="absolute -bottom-4 -left-4 right-10 top-10 -z-10 rounded-2xl border border-accent-300/60" />
             <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-canvas-2 shadow-[var(--shadow-pop)]">
               <Image
-                src="/images/hero-school.jpg"
-                alt="Students learning together"
+                src="/images/students_understanding.jpg"
+                alt="Students learning together in a modern library"
                 width={1024}
                 height={1536}
                 sizes="(min-width: 1600px) 520px, (min-width: 1024px) 440px, 336px"
