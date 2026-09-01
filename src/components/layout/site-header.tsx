@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -7,7 +8,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { Mail, Menu, Phone, UserRound, X } from "lucide-react";
 import { accountNav, nav, site, teachersNav, teachNav } from "@/lib/site";
 import { cn } from "@/lib/utils";
-import { LemonMark } from "@/components/ui/brand-icons";
 import { Arrow, ButtonLink } from "@/components/ui/button";
 import { RegionChoices, RegionSwitcher } from "@/components/regions/region-switcher";
 
@@ -140,82 +140,79 @@ export function SiteHeader() {
     <>
       <header
         className={cn(
-          "fixed inset-x-0 top-0 z-50 border-t-[3px] border-t-accent-400 bg-[#fffdf6] transition-[transform,box-shadow] duration-300 ease-[cubic-bezier(.16,1,.3,1)]",
+          "fixed inset-x-0 top-0 z-50 transition-all duration-300 ease-[cubic-bezier(.16,1,.3,1)]",
           hidden && !open ? "-translate-y-full" : "translate-y-0",
-          scrolled && "shadow-[var(--shadow-card)]",
+          scrolled 
+            ? "bg-white/90 backdrop-blur-md shadow-[var(--shadow-card)] border-b border-transparent" 
+            : "bg-transparent lg:bg-white border-b-transparent lg:border-b-line",
         )}
       >
-        {/* Main bar */}
-        <div className="border-b border-line">
-          <div className="container-site flex h-[68px] items-center justify-between gap-4 lg:h-[76px] min-[1200px]:gap-5 xl:gap-6">
+        <div className="container-site flex h-[80px] items-center justify-between gap-4 lg:h-[90px] min-[1200px]:grid min-[1200px]:grid-cols-[1fr_auto_1fr]">
+          <div className={cn(
+            "flex items-center transition-opacity duration-300",
+            !scrolled && "opacity-0 pointer-events-none min-[1200px]:opacity-100 min-[1200px]:pointer-events-auto"
+          )}>
             <Brand />
+          </div>
 
-            <nav className="hidden items-center gap-5 min-[1200px]:flex xl:gap-6">
-              {nav.map((item) => {
-                const active =
-                  item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={cn(
-                      "relative py-2 text-[0.9rem] font-semibold transition-colors duration-200",
-                      active ? "text-pine-800" : "text-ink-500 hover:text-ink-900",
-                    )}
-                  >
-                    {item.label}
-                    {active ? (
-                      <motion.span
-                        layoutId="nav-active"
-                        className="absolute inset-x-0 -bottom-[3px] h-[3px] bg-accent-400"
-                        transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                      />
-                    ) : null}
-                  </Link>
-                );
-              })}
-            </nav>
+          <nav className="hidden items-center justify-center gap-1 min-[1200px]:flex">
+            {nav.map((item) => {
+              const active =
+                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "relative rounded-full px-4 py-2 text-[0.95rem] font-medium transition-all duration-200",
+                    active ? "bg-ink-900/5 text-pine-800" : "text-ink-500 hover:bg-ink-900/5 hover:text-ink-900",
+                  )}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
 
-            <div className="flex items-center gap-3">
-              <RegionSwitcher className="hidden min-[1200px]:block" />
+          <div className="flex items-center justify-end gap-3 min-[1200px]:gap-4">
+            <RegionSwitcher className="hidden min-[1200px]:block" />
 
-              {/* The app entry, kept visually quieter than the booking CTA so
-                  the primary action on the page stays the primary action. */}
-              <Link
-                href={accountNav.href}
-                className={cn(
-                  "relative hidden items-center gap-2 py-2 text-[0.9rem] font-semibold transition-colors duration-200 min-[1200px]:flex",
-                  pathname.startsWith(accountNav.href)
-                    ? "text-pine-800"
-                    : "text-ink-500 hover:text-ink-900",
-                )}
-              >
-                <UserRound className="size-[1.05rem]" />
-                <span className="sr-only xl:not-sr-only">{accountNav.label}</span>
-                {hasUnread ? (
-                  <>
-                    <span
-                      aria-hidden
-                      className="absolute -top-0.5 left-[0.7rem] size-2 rounded-full bg-accent-400"
-                    />
-                    <span className="sr-only">You have unread messages</span>
-                  </>
-                ) : null}
-              </Link>
+            {/* The app entry, kept visually quieter than the booking CTA so
+                the primary action on the page stays the primary action. */}
+            <Link
+              href={accountNav.href}
+              className={cn(
+                "relative hidden items-center gap-2 rounded-full px-3 py-2 text-[0.95rem] font-medium transition-colors duration-200 min-[1200px]:flex",
+                pathname.startsWith(accountNav.href)
+                  ? "bg-ink-900/5 text-pine-800"
+                  : "text-ink-500 hover:bg-ink-900/5 hover:text-ink-900",
+              )}
+            >
+              <UserRound className="size-[1.1rem]" />
+              <span className="sr-only xl:not-sr-only">{accountNav.label}</span>
+              {hasUnread ? (
+                <>
+                  <span
+                    aria-hidden
+                    className="absolute right-2 top-2 size-2 rounded-full bg-accent-400"
+                  />
+                  <span className="sr-only">You have unread messages</span>
+                </>
+              ) : null}
+            </Link>
 
-              <ButtonLink href="/teachers" size="sm" className="hidden sm:inline-flex">
-                Book a Session <Arrow />
-              </ButtonLink>
+            <ButtonLink href="/teachers" size="sm" className="hidden sm:inline-flex rounded-full px-6">
+              Book a Session <Arrow />
+            </ButtonLink>
 
-              <button
-                type="button"
-                onClick={() => setOpen(true)}
-                aria-label="Open menu"
-                className="grid size-11 shrink-0 place-items-center border border-line-strong text-ink-800 transition-colors hover:bg-canvas-2 min-[1200px]:hidden"
-              >
-                <Menu className="size-5" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-label="Open menu"
+              className="grid size-11 shrink-0 place-items-center rounded-full border border-line-strong text-ink-800 transition-colors bg-white/90 backdrop-blur-md hover:bg-white min-[1200px]:hidden"
+            >
+              <Menu className="size-5" />
+            </button>
           </div>
         </div>
       </header>
@@ -354,16 +351,15 @@ export function SiteHeader() {
 
 function Brand() {
   return (
-    <Link href="/" className="flex shrink-0 items-center gap-3">
-      <LemonMark className="size-9 shrink-0" />
-      <span className="flex flex-col leading-none">
-        <span className="text-[1.25rem] font-semibold tracking-[-0.03em] text-ink-900">
-          Lemon Learning
-        </span>
-        <span className="mt-1.5 whitespace-nowrap text-[0.5rem] font-bold uppercase tracking-[0.24em] text-brand-600">
-          School · University · Professional
-        </span>
-      </span>
+    <Link href="/" className="flex shrink-0 items-center">
+      <Image
+        src="/logo.jpeg"
+        alt="Lemon Learning"
+        width={1254}
+        height={1254}
+        priority
+        className="size-12 shrink-0 rounded-[6px] object-contain lg:size-14"
+      />
     </Link>
   );
 }

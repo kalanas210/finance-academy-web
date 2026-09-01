@@ -1,6 +1,6 @@
 import { RegionHero } from "@/components/regions/region-hero";
 import { RegionCurriculum } from "@/components/regions/region-curriculum";
-import { WhyLearn } from "@/components/home/why-learn";
+import { WhyLemonLearning } from "@/components/home/why-lemon-learning";
 import { CoursesTabs } from "@/components/home/courses-tabs";
 import { LearningMethod } from "@/components/home/learning-method";
 import { WhyChoose } from "@/components/home/why-choose";
@@ -28,7 +28,7 @@ export function RegionLanding({ region }: { region: RegionId }) {
   return (
     <>
       <RegionHero region={region} />
-      <WhyLearn />
+      <WhyLemonLearning />
       <RegionCurriculum region={region} />
       <CoursesTabs />
       <LearningMethod />

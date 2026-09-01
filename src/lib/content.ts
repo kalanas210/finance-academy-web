@@ -11,7 +11,7 @@
 export const heroSlides = [
   {
     stage: "School",
-    image: "/images/hero-school.jpg",
+    image: "/images/hero-new.jpg",
     tag: "School Years 9 to 13",
     scope: "NCEA · HSC · VCE",
     title: "Strong foundations start",
@@ -20,7 +20,7 @@ export const heroSlides = [
   },
   {
     stage: "University",
-    image: "/images/hero-university.jpg",
+    image: "/images/hero-university-new.jpg",
     tag: "University & Higher Education",
     scope: "BCom · BBus · MBA",
     title: "Master Commerce, Accounting & Finance",
@@ -29,7 +29,7 @@ export const heroSlides = [
   },
   {
     stage: "Professional",
-    image: "/images/hero-professional.jpg",
+    image: "/images/hero-professional-new.jpg",
     tag: "Professional Qualification",
     scope: "CIMA Certificate to Strategic",
     title: "Earn your professional qualification",
@@ -38,7 +38,7 @@ export const heroSlides = [
   },
   {
     stage: "Career",
-    image: "/images/hero-career.jpg",
+    image: "/images/hero-career-new.jpg",
     tag: "Career & Leadership",
     scope: "Mentoring by a finance executive",
     title: "Step into a global business career",
@@ -69,11 +69,39 @@ export const credentials = [
   "20+ Years Industry Experience",
 ] as const;
 
+/**
+ * What every family gets from the marketplace, not from any one teacher, for
+ * the home page's trust band. Deliberately no headcount ("50+ teachers"):
+ * with mock profiles still seeded for launch, a number here would be a claim
+ * this build cannot back up yet.
+ */
+export const platformStats = [
+  { value: 100, suffix: "%", label: "Teachers identity and safety checked before they go live" },
+  { value: 4, suffix: "", label: "Regions served: NZ, Australia, Sri Lanka and worldwide" },
+  { value: 4, suffix: "", label: "Stages covered: school, university, CIMA, career" },
+  { value: 1, suffix: ":1", label: "Personalised one-to-one coaching" },
+] as const;
+
+/** Jayanath's own stats, for the founder bio on /about. */
 export const stats = [
   { value: 20, suffix: "+", label: "Years of international finance leadership" },
   { value: 3, suffix: "", label: "Countries served: NZ, Australia and Sri Lanka" },
   { value: 4, suffix: "", label: "Stages covered: school, university, CIMA, career" },
   { value: 1, suffix: ":1", label: "Personalised one-to-one coaching" },
+] as const;
+
+/**
+ * The home page's trust pillars: what every Lemon Learning teacher has to
+ * clear before a family ever sees their profile. Mirrors the checks list on
+ * /teachers so the promise reads the same wherever it is made.
+ */
+export const platformChecks = [
+  "Identity confirmed before any profile goes live",
+  "Qualifications on file for the subject they teach",
+  "A safety check for their country: police vet, Working With Children Check, or clearance certificate",
+  "Personalised one-to-one coaching, never a generic script",
+  "Flexible scheduling across time zones",
+  "Every teacher held to the same child-safety standard",
 ] as const;
 
 export const whyChoose = [
@@ -471,5 +499,5 @@ export const aboutParagraphs = [
   "I am an international finance professional with over two decades of experience in accounting, finance, business operations, sustainability, governance and corporate leadership.",
   "Throughout my career I have worked with multinational organisations across several countries while mentoring school, university and professional accounting students.",
   "My passion is helping students understand difficult concepts through practical business examples rather than memorising textbook theories.",
-  "Whether you are preparing for university examinations, professional qualifications or your future finance career, my goal is to help you achieve your full potential.",
+  "That belief is why I founded Lemon Learning: to bring the same standard of coaching to every subject we teach, delivered by a team of teachers who are checked and approved to the standard I would hold myself to.",
 ] as const;

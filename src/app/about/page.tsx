@@ -10,9 +10,9 @@ import { aboutParagraphs, credentials, studentValues } from "@/lib/content";
 import { site } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "About Jayanath Perera",
+  title: "Our founder, Jayanath Perera",
   description:
-    "FCPA, FCMA, CGMA and MBA (Distinction) with more than 20 years of international finance leadership, and two decades of mentoring commerce and CIMA students.",
+    "Jayanath Perera, FCPA, FCMA, CGMA and MBA (Distinction), founded Lemon Learning after two decades of international finance leadership and mentoring commerce and CIMA students.",
 };
 
 const expertise = [
@@ -27,13 +27,13 @@ export default function AboutPage() {
     <>
       <PageHero
         breadcrumb="About"
-        eyebrow="Meet your tutor"
+        eyebrow="Meet our founder"
         title={
           <>
             Jayanath Perera, <span className="text-brand-600">FCPA, FCMA, CGMA, MBA</span>
           </>
         }
-        copy="An international finance professional with over two decades of experience in accounting, finance, business operations, sustainability, governance and corporate leadership."
+        copy="The international finance professional behind Lemon Learning, with over two decades of experience in accounting, finance, business operations, sustainability, governance and corporate leadership."
       />
 
       {/* Bio */}
@@ -58,8 +58,7 @@ export default function AboutPage() {
                   {site.credentials}
                 </p>
                 <p className="mt-4 text-[0.85rem] leading-relaxed text-ink-500">
-                  Based in {site.location}. Teaching online across New Zealand, Australia and Sri
-                  Lanka.
+                  Founder of Lemon Learning. Based in {site.location}.
                 </p>
                 <ButtonLink href="/teachers" size="sm" className="mt-5 w-full">
                   Book a discovery session <Arrow />

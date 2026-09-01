@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check } from "lucide-react";
 import { useRegion } from "@/components/regions/region-provider";
 import { RegionFlag } from "@/components/regions/region-flag";
 import { REGIONS, REGION_LIST, toRegion, type RegionId } from "@/lib/regions";
@@ -130,13 +130,9 @@ export function RegionSwitcher({ className }: { className?: string }) {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={`Region: ${active.label}. Change region`}
-        className="flex items-center gap-2 rounded-[6px] border border-line-strong bg-white px-2.5 py-[7px] text-[0.85rem] font-semibold text-ink-800 transition-colors hover:border-brand-400 hover:text-brand-700"
+        className="flex items-center justify-center rounded-[6px] border border-line-strong bg-white p-1.5 transition-colors hover:border-brand-400"
       >
         <RegionFlag id={region} />
-        <span>{active.short}</span>
-        <ChevronDown
-          className={cn("size-3.5 text-ink-400 transition-transform", open && "rotate-180")}
-        />
       </button>
 
       <AnimatePresence>
