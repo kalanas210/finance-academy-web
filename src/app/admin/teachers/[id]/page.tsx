@@ -3,13 +3,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft, ExternalLink } from "lucide-react";
 import { DecisionForm } from "@/components/admin/decision-form";
+import { TeacherSubjectsPanel } from "@/components/admin/teacher-subjects-panel";
 import { StatusPill } from "@/components/teachers/status-pill";
 import { Field, TextInput } from "@/components/booking/fields";
 import { Button } from "@/components/ui/button";
 import { Empty, Panel, Pill, Row, Rows } from "@/components/ui/panel";
 import { requireAdmin } from "@/lib/session";
+import { activeCoursesForPicker } from "@/lib/subjects-queries";
 import { updateDocumentExpiryAction } from "@/lib/teacher-actions";
 import { applicationDetail } from "@/lib/teacher-queries";
+import { teacherSubjectsFor } from "@/lib/teacher-subjects-queries";
 import { countryLabel, documentSpec, STATUS_LABELS } from "@/lib/teachers";
 
 /**
@@ -37,6 +40,12 @@ export default async function AdminTeacherDetailPage({
 
   /* One reading of "today" for the whole page, computed before render. */
   const today = new Date().toISOString().slice(0, 10);
+
+  /* Independent queries, same pattern TeacherGigsPage used for its two. */
+  const [assignedSubjects, courseOptions] = await Promise.all([
+    teacherSubjectsFor(profile.id),
+    activeCoursesForPicker(),
+  ]);
 
   return (
     <>
@@ -172,6 +181,12 @@ export default async function AdminTeacherDetailPage({
               </ul>
             )}
           </Panel>
+
+          <TeacherSubjectsPanel
+            teacherProfileId={profile.id}
+            assigned={assignedSubjects}
+            options={courseOptions}
+          />
 
           <Panel title="History">
             {events.length === 0 ? (

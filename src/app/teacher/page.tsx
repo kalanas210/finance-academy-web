@@ -123,10 +123,7 @@ export default async function TeacherDashboardPage() {
         <Reveal className="h-full" delay={0.12}>
           <Panel title="Your lessons" className="flex h-full flex-col">
             {gigs.length === 0 ? (
-              <Empty>
-                You have not written a lesson yet. A lesson is the thing a student picks: a title, a
-                length, and your price in each currency.
-              </Empty>
+              <Empty>No lessons are listed on your profile yet.</Empty>
             ) : (
               <Rows>
                 <Row label="Lessons written" value={gigs.length} />
@@ -145,12 +142,6 @@ export default async function TeacherDashboardPage() {
                 <Row label="Still in draft" value={drafts} />
               </Rows>
             )}
-
-            <div className="mt-6 pt-1">
-              <ButtonLink href="/teacher/gigs" size="sm">
-                {gigs.length === 0 ? "Write your first lesson" : "Manage your lessons"} <Arrow />
-              </ButtonLink>
-            </div>
           </Panel>
         </Reveal>
       </div>

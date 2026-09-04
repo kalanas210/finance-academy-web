@@ -133,8 +133,8 @@ export const MAX_AMOUNT_MINOR = 2_147_483_647;
  *
  * Throws a RangeError outside [0, MAX_AMOUNT_MINOR] so an impossible price
  * fails at checkout, before anyone pays, rather than in the webhook after they
- * have. The per-currency guardrails default to 0 and may never have been
- * seeded, so this is the only backstop.
+ * have. Course and gig prices are admin/teacher-set with no enforced ceiling,
+ * so this is the only backstop.
  *
  * None of LKR, NZD, AUD or USD is a Stripe zero-decimal currency, so all four
  * multiply by 100. `formatCurrency` rendering rupees without cents above is a

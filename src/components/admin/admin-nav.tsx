@@ -36,13 +36,13 @@ const LINKS = [
      moves into safety territory. */
   { href: "/admin/payouts", label: "Payouts", icon: Banknote },
   /* Accounts, then the two safety screens, then the pricing one: a report has
-     a 48 hour clock on it and a price limit does not, and a suspension is the
-     one lever this screen has over an account already misbehaving in either
-     of the two queues beside it. */
+     a 48 hour clock on it and the price list does not, and a suspension is
+     the one lever this screen has over an account already misbehaving in
+     either of the two queues beside it. */
   { href: "/admin/users", label: "Accounts", icon: Users },
   { href: "/admin/reports", label: "Reports", icon: Flag },
   { href: "/admin/conversations", label: "Conversations", icon: MessagesSquare },
-  { href: "/admin/guardrails", label: "Price limits", icon: SlidersHorizontal },
+  { href: "/admin/subjects", label: "Subjects & pricing", icon: SlidersHorizontal },
 ];
 
 export function AdminNav() {

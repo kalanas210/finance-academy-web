@@ -439,9 +439,9 @@ export async function addAvailabilityExceptionAction(
 /**
  * Removes one exception.
  *
- * The void FormData shape, copied from deleteGigAction: no ActionState, silent
- * returns, and the delete scoped to this profile so an id from another
- * teacher's calendar matches nothing rather than reopening their day off.
+ * The void FormData shape: no ActionState, silent returns, and the delete
+ * scoped to this profile so an id from another teacher's calendar matches
+ * nothing rather than reopening their day off.
  */
 export async function deleteAvailabilityExceptionAction(form: FormData): Promise<void> {
   const { user, profile } = await ownProfile();

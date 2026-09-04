@@ -34,7 +34,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           <h1 className="mt-3 text-[clamp(1.75rem,3.4vw,2.5rem)]">Admin</h1>
           <p className="mt-4 max-w-2xl text-[0.9375rem] leading-relaxed text-ink-500">
             Teacher applications and the documents behind them, the lessons that have been
-            booked, and the price limits every gig is checked against. Decisions made here are
+            booked, and the subjects and prices the admin sets. Decisions made here are
             recorded against your account, and so is every recording anyone opens.
           </p>
 

@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  BookOpen,
   CalendarDays,
   Clock3,
   LayoutDashboard,
@@ -31,7 +30,6 @@ import { cn } from "@/lib/utils";
 const LINKS = [
   { href: "/teacher", label: "Overview", icon: LayoutDashboard },
   { href: "/teacher/profile", label: "Your profile", icon: UserRound },
-  { href: "/teacher/gigs", label: "Your lessons", icon: BookOpen },
   { href: "/teacher/availability", label: "Your availability", icon: Clock3 },
   { href: "/teacher/bookings", label: "Your schedule", icon: CalendarDays },
   { href: "/teacher/earnings", label: "Earnings", icon: Wallet },

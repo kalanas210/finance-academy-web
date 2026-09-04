@@ -29,6 +29,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+  AnyPgColumn,
   boolean,
   date,
   index,
@@ -199,6 +200,26 @@ export const reportStateEnum = pgEnum("report_state", [
   "takedown",
   "kept",
   "dismissed",
+]);
+
+export const orderPaymentMethodEnum = pgEnum("order_payment_method", ["stripe", "bank_transfer"]);
+
+export const orderStatusEnum = pgEnum("order_status", [
+  "pending_payment",
+  "pending_slip_review",
+  "paid",
+  "slip_rejected",
+  "cancelled",
+  "refunded",
+]);
+
+export const slipReviewStatusEnum = pgEnum("slip_review_status", ["pending", "approved", "rejected"]);
+
+export const orderSessionStatusEnum = pgEnum("order_session_status", [
+  "held",
+  "booked",
+  "completed",
+  "cancelled",
 ]);
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -484,24 +505,6 @@ export const teacherApplicationEvents = pgTable(
   },
   (t) => [index("teacher_application_events_profile_idx").on(t.teacherProfileId, t.createdAt)],
 );
-
-/**
- * What a teacher is allowed to charge, per currency.
- *
- * Admin-configurable, and the gig editor refuses anything outside the range.
- * Stored in major units to match the gig price columns, and one row per
- * currency so the four can move independently: a sensible floor in rupees is
- * not a sensible floor in New Zealand dollars, and there is no conversion
- * between them anywhere in this product.
- */
-export const priceGuardrails = pgTable("price_guardrails", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  currency: currencyEnum("currency").notNull().unique(),
-  minPrice: price("min_price").notNull().default(0),
-  maxPrice: price("max_price").notNull().default(0),
-  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
-  ...stamps,
-});
 
 export const teacherDocuments = pgTable(
   "teacher_documents",
@@ -1175,6 +1178,188 @@ export const reports = pgTable(
 );
 
 /* ────────────────────────────────────────────────────────────────────────────
+   Subjects, courses and admin-arranged orders (S8 pivot)
+
+   Admin owns the price list from here on. `subject_categories` is a
+   self-referencing tree (parent -> child -> ... ), `courses` is the leaf that
+   actually carries a price, one row per currency, same shape `gigs`' price
+   columns always had. `teacher_subjects` is the enforcement mechanism for
+   "what can this teacher be booked for" going forward; `teacher_profiles.
+   subjects` (jsonb) stays as descriptive text on the public profile only.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const subjectCategories = pgTable(
+  "subject_categories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Null = top level (e.g. "CIMA"). Self-referencing, arbitrary depth. */
+    parentId: uuid("parent_id").references((): AnyPgColumn => subjectCategories.id, {
+      onDelete: "cascade",
+    }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    /** Soft-hide without deleting; an order may still reference a retired
+        category via its course. */
+    isActive: boolean("is_active").notNull().default(true),
+    ...stamps,
+  },
+  (t) => [index("subject_categories_parent_idx").on(t.parentId)],
+);
+
+export const courses = pgTable(
+  "courses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** restrict, not cascade: an admin cannot orphan a priced, purchased
+        course by deleting its category. */
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => subjectCategories.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    description: text("description"),
+    /* Admin-set, same shape as the old gigs.price_* columns. Assumed flat
+       per-hour rate (see BUILD-PLAYBOOK-V2.md §2.1 OQ11): total charged is
+       price_<ccy> * hoursPurchased. */
+    priceLkr: price("price_lkr").notNull().default(0),
+    priceNzd: price("price_nzd").notNull().default(0),
+    priceAud: price("price_aud").notNull().default(0),
+    priceUsd: price("price_usd").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    ...stamps,
+  },
+  (t) => [
+    uniqueIndex("courses_category_slug_uidx").on(t.categoryId, t.slug),
+    index("courses_is_active_idx").on(t.isActive),
+  ],
+);
+
+/** Which courses a teacher is qualified to teach. Admin-assigned only in S8;
+    no teacher-facing view or approval workflow (see Builder B's notes). */
+export const teacherSubjects = pgTable(
+  "teacher_subjects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    teacherProfileId: uuid("teacher_profile_id")
+      .notNull()
+      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
+    courseId: uuid("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("teacher_subjects_profile_course_uidx").on(t.teacherProfileId, t.courseId)],
+);
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Orders, order sessions, bank transfer slips, Google Calendar connection
+
+   Built now, empty, and read/written by nothing until S9 (orders),
+   S10 (bank_transfer_slips), S11 (order_sessions), S12
+   (google_calendar_connections). Do not add code against these tables in S8.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    reference: text("reference").notNull().unique(),
+    studentId: text("student_id").references(() => user.id, { onDelete: "set null" }),
+    courseId: uuid("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "restrict" }),
+    hoursPurchased: numeric("hours_purchased", { precision: 6, scale: 2, mode: "number" }).notNull(),
+    comment: text("comment"),
+    region: regionEnum("region").notNull(),
+    currency: currencyEnum("currency").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    /** Estimate only, computed once via splitCommission() against the whole
+        order. Never read by payouts.ts. See BUILD-PLAYBOOK-V2.md §2.1. */
+    commissionMinor: integer("commission_minor").notNull(),
+    paymentMethod: orderPaymentMethodEnum("payment_method").notNull(),
+    status: orderStatusEnum("status").notNull().default("pending_payment"),
+    ...stamps,
+  },
+  (t) => [
+    index("orders_student_idx").on(t.studentId),
+    index("orders_status_idx").on(t.status),
+  ],
+);
+
+export const bankTransferSlips = pgTable(
+  "bank_transfer_slips",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    /** Key into storage.ts's private area, prefix bank-transfer-slips. */
+    storagePath: text("storage_path").notNull(),
+    originalFilename: text("original_filename"),
+    contentType: text("content_type"),
+    byteSize: integer("byte_size"),
+    reviewStatus: slipReviewStatusEnum("review_status").notNull().default("pending"),
+    reviewNotes: text("review_notes"),
+    reviewedBy: text("reviewed_by").references(() => user.id, { onDelete: "set null" }),
+    reviewedAt: ts("reviewed_at"),
+    ...stamps,
+  },
+  (t) => [index("bank_transfer_slips_order_idx").on(t.orderId)],
+);
+
+export const orderSessions = pgTable(
+  "order_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    /** restrict: reassigning a teacher is an explicit admin action (cancel +
+        recreate), never a silent FK nullification. */
+    teacherProfileId: uuid("teacher_profile_id")
+      .notNull()
+      .references(() => teacherProfiles.id, { onDelete: "restrict" }),
+    status: orderSessionStatusEnum("status").notNull().default("held"),
+    hours: numeric("hours", { precision: 6, scale: 2, mode: "number" }).notNull(),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+    timezone: text("timezone").notNull(),
+    googleEventId: text("google_event_id"),
+    googleMeetLink: text("google_meet_link"),
+    notifiedStudentAt: ts("notified_student_at"),
+    notifiedTeacherAt: ts("notified_teacher_at"),
+    cancelledAt: ts("cancelled_at"),
+    cancelledBy: text("cancelled_by").references(() => user.id, { onDelete: "set null" }),
+    cancellationReason: text("cancellation_reason"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    ...stamps,
+  },
+  (t) => [
+    index("order_sessions_order_idx").on(t.orderId),
+    index("order_sessions_teacher_idx").on(t.teacherProfileId),
+    index("order_sessions_starts_at_idx").on(t.startsAt),
+    /* The double-booking guard for admin scheduling. Replaces booking_holds
+       for this flow outright; see BUILD-PLAYBOOK-V2.md §2.1. */
+    uniqueIndex("order_sessions_teacher_starts_uidx")
+      .on(t.teacherProfileId, t.startsAt)
+      .where(sql`${t.status} in ('held','booked')`),
+  ],
+);
+
+export const googleCalendarConnections = pgTable("google_calendar_connections", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  googleAccountEmail: text("google_account_email"),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  tokenExpiresAt: ts("token_expires_at"),
+  scope: text("scope"),
+  connectedBy: text("connected_by").references(() => user.id, { onDelete: "set null" }),
+  connectedAt: ts("connected_at"),
+  ...stamps,
+});
+
+/* ────────────────────────────────────────────────────────────────────────────
    Audit
 
    Every admin action that touches a person: approvals, recording views,
@@ -1212,7 +1397,6 @@ export type NewConsent = typeof consents.$inferInsert;
 export type TeacherProfile = typeof teacherProfiles.$inferSelect;
 export type TeacherDocument = typeof teacherDocuments.$inferSelect;
 export type TeacherApplicationEvent = typeof teacherApplicationEvents.$inferSelect;
-export type PriceGuardrail = typeof priceGuardrails.$inferSelect;
 export type Gig = typeof gigs.$inferSelect;
 export type NewGig = typeof gigs.$inferInsert;
 export type Booking = typeof bookings.$inferSelect;
@@ -1231,6 +1415,16 @@ export type Message = typeof messages.$inferSelect;
 export type Offer = typeof offers.$inferSelect;
 export type Report = typeof reports.$inferSelect;
 export type AuditLogEntry = typeof auditLog.$inferSelect;
+
+export type SubjectCategory = typeof subjectCategories.$inferSelect;
+export type NewSubjectCategory = typeof subjectCategories.$inferInsert;
+export type Course = typeof courses.$inferSelect;
+export type NewCourse = typeof courses.$inferInsert;
+export type TeacherSubject = typeof teacherSubjects.$inferSelect;
+export type Order = typeof orders.$inferSelect;
+export type BankTransferSlip = typeof bankTransferSlips.$inferSelect;
+export type OrderSession = typeof orderSessions.$inferSelect;
+export type GoogleCalendarConnection = typeof googleCalendarConnections.$inferSelect;
 
 export type Region = (typeof regionEnum.enumValues)[number];
 export type Currency = (typeof currencyEnum.enumValues)[number];

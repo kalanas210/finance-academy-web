@@ -11,6 +11,20 @@ The pivot was signed off by the client on 27 August 2026 (plan v3). Everything
 under "Locked decisions" below is client-approved. **Never contradict a locked
 decision.** If one looks wrong, say so in your summary and build it as written.
 
+**Second pivot, 4 September 2026 — read `BUILD-PLAYBOOK-V2.md` (project root,
+sibling to this repo) before touching anything under "Gigs", "Payments",
+"Lessons and recording", or the booking parts of "Chat and safety" below.**
+The client replaced the live teacher/slot-picker checkout with an
+admin-arranged model: a student buys a course + a number of hours with no
+teacher or time chosen, an admin later assigns a teacher and time from that
+teacher's declared availability, video moves from Whereby to Google Calendar/
+Meet, and payment is Stripe-only plus bank transfer (PayHere and PayPal are
+gone). `BUILD-PLAYBOOK-V2.md` is authoritative wherever it conflicts with this
+file's S1-S7 sections; everything else in this file (auth, age gate, regions/
+currency, teacher verification, chat transport, reports/audit) is unchanged.
+Build runs as a second, continuing session sequence, S8 onward — S8 landed
+2026-09-04 (below); S9-S12 are not built yet.
+
 ## Stack
 
 - Next.js 16 App Router, React 19, TypeScript strict, alias `@/*` -> `./src/*`.
@@ -1037,6 +1051,113 @@ simulated/manual payout exclusion, or the row-locked capacity count itself -
 every one of those was re-read and re-traced, not modified, because the task
 was to close gaps around them, not to relitigate a design that was already
 correct.
+
+## What S8 built, and what it constrains
+
+S8 opens the second pivot (`BUILD-PLAYBOOK-V2.md`). Branch
+`s8-schema-subjects-pricing`, off `main`. Scope: the schema for the whole
+pivot, plus the first piece of admin-owned pricing — nothing about checkout,
+Whereby, PayHere/PayPal, or the live teacher/slot picker changed yet, on
+purpose. Built as three sequential slices in the same working tree (schema,
+then the Subjects & pricing screen, then teacher_subjects + gig-authoring
+removal) against a contract one agent wrote up front from the live repo, then
+checked by three independent adversarial reviewers reading the actual `git
+diff`, not the builders' self-reports.
+
+- **`gig-card.tsx`, the `gigs` table, and everything under `src/app/checkout/`
+  are deliberately untouched, even though `BUILD-PLAYBOOK-V2.md`'s own S8
+  bullet list names some of them for removal.** That document's session split
+  has S9 replacing checkout before anything that feeds it is removed; doing
+  the removal a session early would have taken the live checkout flow, the
+  home page's package section, and `/teachers/[slug]`'s booking CTA down
+  with it. S8's real, safe scope is narrower than its own planning doc's S8
+  bullet: only the places a teacher or admin **sets** a gig's price
+  (`gig-editor.tsx`, `/admin/guardrails`) are gone; every place gigs are
+  **read** for booking is untouched until S9.
+- **All seven S8-onward tables exist now** (`subjectCategories`, `courses`,
+  `teacherSubjects`, `orders`, `orderSessions`, `bankTransferSlips`,
+  `googleCalendarConnections` in `src/lib/db/schema.ts`), even though this
+  session's UI only reads/writes the first three. `orders`, `orderSessions`,
+  `bankTransferSlips` and `googleCalendarConnections` are empty and have no
+  reader or writer anywhere in the codebase yet — S9 through S12 build
+  against them. Migrations: `drizzle/0006_third_randall.sql` (drops
+  `price_guardrails` only) then `0007_unknown_spencer_smythe.sql` (the seven
+  tables + `orderPaymentMethodEnum`/`orderStatusEnum`/`slipReviewStatusEnum`/
+  `orderSessionStatusEnum`). `subjectCategories` is this schema's first
+  self-referencing table (`parentId` needs the `AnyPgColumn` return-type
+  annotation Drizzle requires to break the circular reference — copy that
+  pattern, not a plain `uuid().references(() => subjectCategories.id)`, if a
+  later table also self-references).
+- **`price_guardrails` is dropped; nothing else is, yet.** Its only two
+  readers (`guardrails()` in `teacher-queries.ts`, `saveGuardrailsAction` in
+  `teacher-actions.ts`) are removed in this same session, so nothing is left
+  pointing at it. `gigs`, `booking_holds`, `bookings`, `lesson_sessions`,
+  `lesson_session_participants`, `custom_requests` and `offers` are all still
+  live and still read by live code; `BUILD-PLAYBOOK-V2.md` §2.3 has the
+  session each one actually drops in.
+- **`subjects-actions.ts`/`subjects-queries.ts` and
+  `teacher-subjects-actions.ts`/`teacher-subjects-queries.ts` are new files,
+  not additions to `teacher-actions.ts`/`teacher-queries.ts`.** Deliberate,
+  from the build contract: those two existing files stay reserved for
+  teacher-application/profile/gig concerns, so two builders working the same
+  session never had to touch the same file. Every new write path (category
+  save, course save, subject assign/remove) calls `requireAdmin("/admin")` as
+  its literal first line, validates every incoming id with `isUuid` from
+  `teacher-queries.ts` before it reaches a query, and wraps every
+  insert/update/delete in a `try/catch` that turns a constraint violation
+  into a field error instead of an uncaught 500 - the same discipline
+  `teacher-actions.ts` already held itself to.
+- **A course's price is a flat per-hour rate** (`price_lkr`/`price_nzd`/
+  `price_aud`/`price_usd` on `courses`, same shape gigs' price columns always
+  had, same `money()` regex validation copied from `teacher-actions.ts`).
+  Total charged is `price_<ccy> * hoursPurchased`, not built yet since nothing
+  reads these columns until S9's checkout. This is `BUILD-PLAYBOOK-V2.md`'s
+  OQ11 default, not a client confirmation - flagged there, not re-litigated
+  here.
+- **`teacher_subjects` is admin-only, with no teacher-facing view or approval
+  workflow** (`BUILD-PLAYBOOK-V2.md` OQ4's default). A teacher cannot see or
+  request their own subject list in S8; the only UI is the new panel on
+  `/admin/teachers/[id]`, between "Documents" and "History". Assign is
+  `onConflictDoNothing` on `(teacherProfileId, courseId)` so a repeat add is a
+  silent no-op; remove is scoped by both `teacherSubjectId` and
+  `teacherProfileId` together, defence in depth against a tampered form
+  pointing one teacher's remove button at another teacher's row.
+- **`/teacher/gigs` (the root listing page) is deleted outright, its
+  teacher-portal nav link removed with it; `/teacher/gigs/[gigId]/occurrences`
+  is untouched and now unreachable from any UI link.** The occurrences route
+  belongs to group-class scheduling, out of scope until S11 removes group
+  classes entirely (`BUILD-PLAYBOOK-V2.md` §4.6) - it was deliberately left
+  as dead-but-present rather than deleted early, since deleting it was never
+  in this session's contract and doing so would have been undocumented scope
+  creep in the other direction.
+- **`/admin/subjects` replaces `/admin/guardrails` in the nav at the same
+  list position**, `admin-nav.tsx`'s `LINKS` array edited in place (icon
+  `SlidersHorizontal` kept, label and href changed). No other entry moved.
+
+Two things this session found and fixed that were not in its own build
+contract, caught by the adversarial pass rather than assumed clean:
+`assignTeacherSubjectAction`/`removeTeacherSubjectAction` and three spots in
+`subjects-actions.ts` originally trusted a hidden-field id without validating
+it as a UUID first, which a malformed id (edited in devtools) would have
+turned into an uncaught 500 instead of a graceful no-op or field error - both
+fixed before commit, verified by rereading the diff, not by trusting the fix
+report.
+
+Independently re-verified by me, not only self-reported: `npm run typecheck`,
+`npm run lint` (0 errors, the same 10 pre-existing warnings in untouched
+home/marketing files) and `npm run build` all clean from a shell I ran myself;
+`git diff main` confirms `gig-card.tsx`, `src/app/checkout/**`,
+`group-actions.ts` and the occurrences route carry zero changes; the live dev
+database has all seven new tables and no `price_guardrails`; and a full
+manual pass through the built UI (a fresh admin account promoted directly in
+Postgres, since no seeded admin password exists) created a real category
+tree (CIMA -> CIMA Level 1), a real course with distinct LKR/NZD/AUD/USD
+prices, and a real `teacher_subjects` assignment against a seeded teacher,
+each confirmed against the live database afterward and then cleaned up.
+
+Nothing for the client to decide yet - S8 is pure foundation. The first real
+product decisions from `BUILD-PLAYBOOK-V2.md`'s open-questions list (OQ1-OQ12)
+start mattering from S9 onward.
 
 ## Local development
 

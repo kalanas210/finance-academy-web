@@ -6,17 +6,15 @@ import { and, eq } from "drizzle-orm";
 import { requireDb } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import {
-  gigs,
-  priceGuardrails,
   teacherApplicationEvents,
   teacherDocuments,
   teacherProfiles,
   user as userTable,
 } from "@/lib/db/schema";
 import { ageInYears, parseDateOfBirth } from "@/lib/age";
-import { getCurrentUser, requireAdmin, requireUser } from "@/lib/session";
+import { requireAdmin, requireUser } from "@/lib/session";
 import { remove as removeFile } from "@/lib/storage";
-import { guardrails, profileForUser, uniqueSlug } from "@/lib/teacher-queries";
+import { profileForUser, uniqueSlug } from "@/lib/teacher-queries";
 import {
   documentSpec,
   documentsComplete,
@@ -30,7 +28,6 @@ import {
   TEACHER_COUNTRIES,
   type TeacherStatus,
 } from "@/lib/teachers";
-import type { Currency } from "@/lib/regions";
 
 /**
  * Everything that writes to the teacher marketplace.
@@ -68,20 +65,6 @@ function list(form: FormData, name: string, allowed: readonly string[]) {
     .map((v) => v.trim());
 
   return [...new Set(values.filter((v) => allowed.includes(v)))].slice(0, 40);
-}
-
-/**
- * A price from a form field, or NaN.
- *
- * Validates the shape rather than stripping it. Stripping turned "", "abc"
- * and "free" all into 0, which is a finite non-negative number, so every
- * "please enter a price" check downstream was unreachable and a blank field
- * quietly saved a free lesson.
- */
-function money(form: FormData, name: string) {
-  const raw = field(form, name, 20).replace(/[\s,]/g, "");
-  if (!/^\d+(\.\d{1,2})?$/.test(raw)) return NaN;
-  return Math.round(Number(raw) * 100) / 100;
 }
 
 /**
@@ -634,162 +617,3 @@ export async function deleteMockTeacherAction(form: FormData) {
   revalidatePath("/teachers");
 }
 
-/* ────────────────────────────────────────────────────────────────────────────
-   Guardrails
-   ──────────────────────────────────────────────────────────────────────────── */
-
-export async function saveGuardrailsAction(
-  _prev: ActionState,
-  form: FormData,
-): Promise<ActionState> {
-  const admin = await requireAdmin("/admin");
-  const db = requireDb();
-
-  const currencies: Currency[] = ["LKR", "NZD", "AUD", "USD"];
-  const fieldErrors: Record<string, string> = {};
-  const rows: { currency: Currency; minPrice: number; maxPrice: number }[] = [];
-
-  for (const currency of currencies) {
-    const min = money(form, `min_${currency}`);
-    const max = money(form, `max_${currency}`);
-
-    if (!Number.isFinite(min) || !Number.isFinite(max)) {
-      fieldErrors[currency] = "Please enter both a minimum and a maximum.";
-      continue;
-    }
-    if (min > max) {
-      fieldErrors[currency] = "The minimum cannot be more than the maximum.";
-      continue;
-    }
-    rows.push({ currency, minPrice: min, maxPrice: max });
-  }
-
-  if (Object.keys(fieldErrors).length > 0) return { fieldErrors };
-
-  for (const row of rows) {
-    await db
-      .insert(priceGuardrails)
-      .values({ ...row, updatedBy: admin.id })
-      .onConflictDoUpdate({
-        target: priceGuardrails.currency,
-        set: { minPrice: row.minPrice, maxPrice: row.maxPrice, updatedBy: admin.id },
-      });
-  }
-
-  await audit({
-    actorId: admin.id,
-    action: "guardrails.updated",
-    entityType: "price_guardrails",
-    entityId: "all",
-    detail: { rows },
-  });
-
-  revalidatePath("/admin/guardrails");
-  revalidatePath("/teacher/gigs");
-  return { ok: "Limits saved." };
-}
-
-/* ────────────────────────────────────────────────────────────────────────────
-   Gigs
-   ──────────────────────────────────────────────────────────────────────────── */
-
-export async function saveGigAction(_prev: ActionState, form: FormData): Promise<ActionState> {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login?next=%2Fteacher%2Fgigs");
-
-  const profile = await profileForUser(user.id);
-  if (!profile || profile.status !== "approved") {
-    return { error: "Only approved teachers can publish gigs." };
-  }
-
-  const db = requireDb();
-  const gigId = field(form, "gigId", 40);
-
-  const title = field(form, "title", 140);
-  const description = field(form, "description", 4000);
-  const subject = field(form, "subject", 80);
-  const type = field(form, "type", 20) === "group" ? "group" : "one_on_one";
-  const durationMinutes = Number(field(form, "durationMinutes", 5)) || 60;
-  const seatCapacity = Number(field(form, "seatCapacity", 4)) || 0;
-  const status = field(form, "status", 12) === "live" ? "live" : "draft";
-
-  const fieldErrors: Record<string, string> = {};
-  if (!title) fieldErrors.title = "Please give this a title students will understand.";
-  if (!subject) fieldErrors.subject = "Please choose a subject.";
-  if (durationMinutes < 15 || durationMinutes > 300) {
-    fieldErrors.durationMinutes = "Please choose a length between 15 and 300 minutes.";
-  }
-  if (type === "group" && (seatCapacity < 2 || seatCapacity > 50)) {
-    fieldErrors.seatCapacity = "A group class needs between 2 and 50 seats.";
-  }
-
-  /* Prices are checked against the admin's limits for each currency
-     separately. There is no conversion here and there never will be: a price
-     that is fine in rupees says nothing about one in dollars. */
-  const limits = await guardrails();
-  const prices: Record<string, number> = {};
-
-  for (const limit of limits) {
-    const value = money(form, `price_${limit.currency}`);
-    if (!Number.isFinite(value)) {
-      fieldErrors[`price_${limit.currency}`] = "Please enter a price.";
-      continue;
-    }
-    if (value < limit.minPrice || value > limit.maxPrice) {
-      fieldErrors[`price_${limit.currency}`] =
-        `Please keep this between ${limit.minPrice} and ${limit.maxPrice} ${limit.currency}.`;
-      continue;
-    }
-    prices[limit.currency] = value;
-  }
-
-  if (Object.keys(fieldErrors).length > 0) return { fieldErrors };
-
-  const values = {
-    teacherProfileId: profile.id,
-    title,
-    description: description || null,
-    subject,
-    curricula: list(form, "curricula", CURRICULA),
-    durationMinutes,
-    type: type as "one_on_one" | "group",
-    seatCapacity: type === "group" ? seatCapacity : null,
-    priceLkr: prices.LKR,
-    priceNzd: prices.NZD,
-    priceAud: prices.AUD,
-    priceUsd: prices.USD,
-    status: status as "draft" | "live",
-  };
-
-  if (gigId) {
-    /* Scoped to this teacher, so an id from another profile updates nothing. */
-    await db
-      .update(gigs)
-      .set(values)
-      .where(and(eq(gigs.id, gigId), eq(gigs.teacherProfileId, profile.id)));
-  } else {
-    const slug = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "gig"}-${Date.now().toString(36)}`;
-    await db.insert(gigs).values({ ...values, slug });
-  }
-
-  revalidatePath("/teacher/gigs");
-  revalidatePath(`/teachers/${profile.slug}`);
-  return { ok: gigId ? "Saved." : "Created." };
-}
-
-export async function deleteGigAction(form: FormData) {
-  const user = await getCurrentUser();
-  if (!user) return;
-
-  const profile = await profileForUser(user.id);
-  if (!profile) return;
-
-  const gigId = field(form, "gigId", 40);
-  if (!gigId) return;
-
-  const db = requireDb();
-  await db.delete(gigs).where(and(eq(gigs.id, gigId), eq(gigs.teacherProfileId, profile.id)));
-
-  revalidatePath("/teacher/gigs");
-  revalidatePath(`/teachers/${profile.slug}`);
-}

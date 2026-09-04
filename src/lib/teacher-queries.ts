@@ -3,7 +3,6 @@ import { and, asc, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { getDb, requireDb } from "@/lib/db";
 import {
   gigs,
-  priceGuardrails,
   teacherApplicationEvents,
   teacherDocuments,
   teacherProfiles,
@@ -11,7 +10,6 @@ import {
   type Gig,
   type TeacherProfile,
 } from "@/lib/db/schema";
-import type { Currency } from "@/lib/regions";
 import { slugify, type TeacherStatus } from "@/lib/teachers";
 
 /**
@@ -406,46 +404,6 @@ export async function bookableGig(gigId: string): Promise<BookableGig | null> {
     .limit(1);
 
   return row ?? null;
-}
-
-/* ────────────────────────────────────────────────────────────────────────────
-   Guardrails
-   ──────────────────────────────────────────────────────────────────────────── */
-
-export type Guardrail = { currency: Currency; minPrice: number; maxPrice: number };
-
-/**
- * What a teacher may charge, per currency.
- *
- * Seeded on first read rather than in a migration, so an operator who has
- * never opened the admin screen still gets sensible limits instead of a
- * table of zeros that would reject every price.
- */
-const DEFAULT_GUARDRAILS: Guardrail[] = [
-  { currency: "LKR", minPrice: 500, maxPrice: 100000 },
-  { currency: "NZD", minPrice: 10, maxPrice: 600 },
-  { currency: "AUD", minPrice: 10, maxPrice: 600 },
-  { currency: "USD", minPrice: 5, maxPrice: 400 },
-];
-
-export async function guardrails(): Promise<Guardrail[]> {
-  const db = getDb();
-  if (!db) return DEFAULT_GUARDRAILS;
-
-  const rows = await db.select().from(priceGuardrails);
-  if (rows.length === 0) {
-    await db.insert(priceGuardrails).values(DEFAULT_GUARDRAILS).onConflictDoNothing();
-    return DEFAULT_GUARDRAILS;
-  }
-
-  /* Any currency added later without a row falls back to its default rather
-     than to zero, which would silently forbid every price in that currency. */
-  return (["LKR", "NZD", "AUD", "USD"] as Currency[]).map((currency) => {
-    const row = rows.find((r) => r.currency === currency);
-    return row
-      ? { currency, minPrice: row.minPrice, maxPrice: row.maxPrice }
-      : (DEFAULT_GUARDRAILS.find((g) => g.currency === currency) as Guardrail);
-  });
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
