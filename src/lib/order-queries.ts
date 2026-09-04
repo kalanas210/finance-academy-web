@@ -1,9 +1,18 @@
 import "server-only";
 import { desc, eq, sql } from "drizzle-orm";
 
+import { latestSlipForOrder } from "@/lib/bank-transfer-queries";
 import { isBookingReference } from "@/lib/booking/reference";
 import { getDb } from "@/lib/db";
-import { courses, orders, orderSessions, payments, type Order, type Payment } from "@/lib/db/schema";
+import {
+  courses,
+  orders,
+  orderSessions,
+  payments,
+  type BankTransferSlip,
+  type Order,
+  type Payment,
+} from "@/lib/db/schema";
 import { categoryPaths, categoryTree } from "@/lib/subjects-queries";
 import type { Currency, RegionId } from "@/lib/regions";
 
@@ -86,6 +95,9 @@ export type OrderDetail = {
   /** The payment that actually settled, ahead of any earlier failed attempt
       on the same order, matching `bookingByReference`'s own ordering. */
   payment: Payment | null;
+  /** Only ever set for `paymentMethod === "bank_transfer"`; null (and never
+      queried) for a Stripe order, which has no reason to touch this table. */
+  slip: BankTransferSlip | null;
 };
 
 /**
@@ -118,11 +130,17 @@ export async function orderByReference(reference: string, userId: string): Promi
     .orderBy(sql`(${payments.status} = 'paid') desc`, desc(payments.createdAt))
     .limit(1);
 
+  /* Skipped entirely on the Stripe path: a bank-transfer order is the only
+     one that ever gets a row in bank_transfer_slips, so there is no reason
+     to spend a query finding out that a card order has none. */
+  const slip = row.paymentMethod === "bank_transfer" ? await latestSlipForOrder(row.id) : null;
+
   return {
     order: row,
     courseName: course?.name ?? "Course",
     categoryPath: course?.categoryId ? (paths.get(course.categoryId) ?? "") : "",
     payment: payment ?? null,
+    slip,
   };
 }
 

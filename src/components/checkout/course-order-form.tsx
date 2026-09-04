@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 
 import { Field, Select, TextArea, TextInput } from "@/components/booking/fields";
+import { BankTransferPayment } from "@/components/checkout/bank-transfer-payment";
 import { StripePayment } from "@/components/checkout/stripe-payment";
 import { useRegion } from "@/components/regions/region-provider";
 import { Button } from "@/components/ui/button";
@@ -16,8 +17,15 @@ import { currencyFor, formatCurrency, gigPrices, priceFor } from "@/lib/money";
  * "Choose a subject, choose hours, see the price, pay." The student-facing
  * half of BUILD-PLAYBOOK-V2.md §5.2. No teacher and no time is chosen here at
  * all: an admin assigns both later from that teacher's declared availability
- * (S11). This session builds the Stripe path only - no payment-method picker,
- * no bank-transfer branch, no slip upload, which is S10's job.
+ * (S11).
+ *
+ * S10 added the payment-method choice below the price. Card keeps S9's
+ * exact path (`/api/orders/intent`, `<StripePayment>` or the simulated
+ * fallback). Bank transfer skips that endpoint entirely and mounts
+ * `<BankTransferPayment mode="new">`, which posts straight to
+ * `/api/orders/bank-transfer` and creates its own order server-side once a
+ * slip is actually attached - there is no `startOrderCheckout` call on this
+ * branch at all.
  *
  * The category tree arrives once, whole, from the server (`/courses/page.tsx`
  * calls `activeCategoryTree()` and attaches each leaf's courses), because S8's
@@ -88,6 +96,7 @@ export function CourseOrderForm({ catalog }: { catalog: CatalogNode[] }) {
   const [courseId, setCourseId] = useState("");
   const [hours, setHours] = useState("1");
   const [comment, setComment] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"card" | "bank_transfer">("card");
 
   const [pending, setPending] = useState(false);
   /** Set only on the keyless path, while the simulated confirmation is in
@@ -172,6 +181,13 @@ export function CourseOrderForm({ catalog }: { catalog: CatalogNode[] }) {
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    /* The bank-transfer branch has its own submit button
+       (`<BankTransferPayment>`'s own "Submit slip"), which is not a
+       type="submit" control, but pressing Enter in the hours or comment
+       field still bubbles up to this handler. Refusing here keeps that key
+       press from silently starting a Stripe/simulated order while "Bank
+       transfer" is the selected method. */
+    if (paymentMethod !== "card") return;
     if (!course || !hoursValid || pending) return;
 
     setPending(true);
@@ -286,9 +302,55 @@ export function CourseOrderForm({ catalog }: { catalog: CatalogNode[] }) {
             </p>
           </div>
 
-          <Button type="submit" disabled={!hoursValid || pending} className="justify-self-start">
-            {pending ? "Starting checkout" : `Pay ${total !== null ? formatCurrency(total, currency) : ""}`}
-          </Button>
+          <fieldset className="grid gap-2.5 sm:grid-cols-2">
+            <legend className="mb-2.5 text-[0.8rem] font-semibold text-ink-700">
+              How would you like to pay
+            </legend>
+            <label className="flex cursor-pointer gap-3 rounded-xl border border-line bg-canvas p-3.5 transition-colors has-[:checked]:border-brand-400 has-[:checked]:bg-brand-50">
+              <input
+                type="radio"
+                name="paymentMethod"
+                value="card"
+                checked={paymentMethod === "card"}
+                onChange={() => setPaymentMethod("card")}
+                className="mt-0.5 size-4 shrink-0 accent-brand-600"
+              />
+              <span>
+                <span className="block text-[0.9rem] font-semibold text-ink-900">Card</span>
+                <span className="mt-1 block text-[0.8rem] leading-relaxed text-ink-500">
+                  Pay now, straight away.
+                </span>
+              </span>
+            </label>
+            <label className="flex cursor-pointer gap-3 rounded-xl border border-line bg-canvas p-3.5 transition-colors has-[:checked]:border-brand-400 has-[:checked]:bg-brand-50">
+              <input
+                type="radio"
+                name="paymentMethod"
+                value="bank_transfer"
+                checked={paymentMethod === "bank_transfer"}
+                onChange={() => setPaymentMethod("bank_transfer")}
+                className="mt-0.5 size-4 shrink-0 accent-brand-600"
+              />
+              <span>
+                <span className="block text-[0.9rem] font-semibold text-ink-900">Bank transfer</span>
+                <span className="mt-1 block text-[0.8rem] leading-relaxed text-ink-500">
+                  Transfer the amount yourself, then upload a receipt for us to check.
+                </span>
+              </span>
+            </label>
+          </fieldset>
+
+          {paymentMethod === "card" ? (
+            <Button type="submit" disabled={!hoursValid || pending} className="justify-self-start">
+              {pending ? "Starting checkout" : `Pay ${total !== null ? formatCurrency(total, currency) : ""}`}
+            </Button>
+          ) : hoursValid ? (
+            <BankTransferPayment mode="new" courseId={course.id} hours={hoursNumber} comment={comment} />
+          ) : (
+            <p className="text-[0.85rem] text-ink-500">
+              Choose a valid number of hours above first.
+            </p>
+          )}
         </>
       ) : null}
     </form>

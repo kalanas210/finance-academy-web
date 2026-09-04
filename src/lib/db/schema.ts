@@ -1310,7 +1310,13 @@ export const bankTransferSlips = pgTable(
     reviewedAt: ts("reviewed_at"),
     ...stamps,
   },
-  (t) => [index("bank_transfer_slips_order_idx").on(t.orderId)],
+  (t) => [
+    /* One slip per order, enforced by the database rather than by a
+       read-then-write in the upload route, exactly like
+       teacher_documents_profile_kind_uidx. A resubmission upserts against
+       this index instead of racing a second insert. */
+    uniqueIndex("bank_transfer_slips_order_uidx").on(t.orderId),
+  ],
 );
 
 export const orderSessions = pgTable(

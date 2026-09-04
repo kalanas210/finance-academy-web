@@ -22,8 +22,8 @@ Meet, and payment is Stripe-only plus bank transfer (PayHere and PayPal are
 gone). `BUILD-PLAYBOOK-V2.md` is authoritative wherever it conflicts with this
 file's S1-S7 sections; everything else in this file (auth, age gate, regions/
 currency, teacher verification, chat transport, reports/audit) is unchanged.
-Build runs as a second, continuing session sequence, S8 onward — S8 landed
-2026-09-04 (below); S9-S12 are not built yet.
+Build runs as a second, continuing session sequence, S8 onward — S8, S9 and
+S10 landed 2026-09-04 (below); S11-S12 are not built yet.
 
 ## Stack
 
@@ -1285,6 +1285,130 @@ routes, `offer-checkout.ts`, `holds.ts`, `availability-queries.ts`,
 `booking/slots.ts`) confirmed at zero diff against the prior commit; the
 live database confirms `gigs` still has its rows and `payments.order_row_id`
 exists with its FK and index.
+
+## What S10 built, and what it constrains
+
+Bank-transfer slip upload plus the admin approval queue. Purely additive, one
+sequential pass, same branch as S8/S9. Nothing from S8/S9's own scope was
+touched beyond the four small additive edits named below.
+
+- **The one schema gap the build contract found by reading `schema.ts`
+  directly was real: `bank_transfer_slips_order_idx` was a plain index, not
+  the unique one the upsert-by-`order_id` pattern needs.** Fixed with a
+  one-line schema change (`index` → `uniqueIndex`,
+  `bank_transfer_slips_order_uidx`) plus migration
+  `drizzle/0009_flaky_unicorn.sql`, applied to the live database and
+  confirmed there (`\d bank_transfer_slips` shows the UNIQUE constraint).
+  Zero-risk: the table had no reader or writer anywhere before this session.
+- **No `payments` row is ever written for a bank-transfer order**, at
+  submission or at admin approval. `orders.status` alone is the payment
+  record for this path (`pending_slip_review` → `paid` or `slip_rejected`).
+  `order-fulfil.ts` and `order-checkout.ts` are untouched, at zero diff:
+  `src/lib/booking/bank-transfer-order.ts` duplicates rather than imports
+  `order-checkout.ts`'s private `validHours`, reference-mint-with-retry and
+  price computation, a deliberate ~30-line duplication in exchange for a
+  provably unchanged Stripe path. Only `MIN_HOURS`/`MAX_HOURS`/`HOURS_STEP`
+  are imported, since those are already public exports.
+- **Re-upload is built now, not deferred.** BUILD-PLAYBOOK-V2.md's OQ6-slip
+  flagged "can the student re-upload" as undecided, but its own schema note
+  already committed to the buildable default: yes, restricted to orders
+  currently `slip_rejected`, upserted against the new unique index, no new
+  order and no refund logic (none is possible - no money ever moved through
+  the platform for a bank transfer).
+- **`decideSlipAction` (`src/lib/bank-transfer-actions.ts`) holds the same
+  guarded-update-then-inspect-the-result discipline `reports.ts`'s
+  transitions do.** The `bank_transfer_slips` UPDATE is scoped to
+  `review_status = 'pending'`; zero rows back means someone else already
+  decided it, and nothing else runs. A rejection requires a note, an
+  approval does not, matching `decideApplicationAction`'s own reasoning.
+- **New audit actions:** `order.slip_approved`, `order.slip_rejected`.
+- **`src/app/api/orders/bank-transfer/route.ts` and
+  `src/app/api/bank-transfer-slips/[id]/route.ts` mirror
+  `api/teacher/documents/route.ts` and its `[id]` viewer byte-for-byte** -
+  same Route-Handler-not-Server-Action reasoning (a slip photo routinely
+  exceeds a Server Action's 1MB body cap), same `checkUpload`/`put`/`open`/
+  `remove` calls into `storage.ts` (entirely unchanged), same
+  `Content-Disposition`/CSP-sandbox/`Cache-Control`/`Vary: Cookie` header
+  set, same 404-not-403 discipline so the viewer route never confirms which
+  slip ids exist.
+- **The one real gap this session found in its own draft, on
+  re-verification: `course-order-form.tsx`'s payment-method choice was
+  wired into state (`paymentMethod`/`setPaymentMethod`) and checked inside
+  `onSubmit`, but no radio control and no `<BankTransferPayment>` mount ever
+  reached the JSX.** The whole bank-transfer path was unreachable from the
+  student-facing UI even though every server-side piece behind it worked.
+  Fixed: a two-option radio fieldset (Card / Bank transfer, default Card,
+  the same `has-[:checked]` card styling `DecisionForm`/`ReportDecisionForm`
+  already use) now sits below the price, and choosing Bank transfer swaps
+  the submit button for `<BankTransferPayment mode="new" courseId hours
+  comment>`, which posts straight to `/api/orders/bank-transfer` and never
+  calls `/api/orders/intent` or `startOrderCheckout` at all. Verified with a
+  fresh `npm run typecheck`, `npm run lint` (0 errors, the same 8
+  pre-existing warnings in untouched home/marketing files) and `npm run
+  build`, all clean, after the fix.
+- **`admin-nav.tsx` gained one entry** (`Bank transfers`, `Landmark` icon,
+  `/admin/payments/transfers`), placed beside Payouts and before Accounts -
+  the other money-adjacent operational screen, the same reasoning the
+  existing comment above `LINKS` gives for Payouts' own position. This was
+  the other piece the contract called for that had not actually landed yet
+  when this session picked the work back up.
+- **`order-queries.ts`'s `orderByReference` calls `latestSlipForOrder` only
+  when `paymentMethod === "bank_transfer"`**, so a Stripe order's detail page
+  spends no extra query finding out it has no slip. `OrderDetail` gained one
+  field (`slip: BankTransferSlip | null`); nothing else in the function's
+  existing behaviour changed.
+- **The account order-detail page's existing Payment panel gained a new
+  branch, not a rewrite.** `order.paymentMethod === "bank_transfer"` renders
+  the slip's review status as a `Pill`, its rejection note when rejected,
+  and mounts `<BankTransferPayment mode="reupload">` only while
+  `order.status === "slip_rejected"`; the Stripe/simulated rendering stayed
+  exactly as S9 left it.
+
+Files created: `src/lib/booking/bank-transfer-order.ts`,
+`src/lib/bank-transfer-queries.ts`, `src/lib/bank-transfer-actions.ts`,
+`src/app/api/orders/bank-transfer/route.ts`,
+`src/app/api/bank-transfer-slips/[id]/route.ts`,
+`src/components/checkout/bank-transfer-payment.tsx`,
+`src/components/admin/slip-decision-form.tsx`,
+`src/app/admin/payments/transfers/page.tsx`,
+`src/app/admin/payments/transfers/[id]/page.tsx`,
+`drizzle/0009_flaky_unicorn.sql`. Files edited: `src/lib/db/schema.ts` (the
+unique index), `src/lib/order-queries.ts`, `src/app/account/orders/
+[reference]/page.tsx`, `src/components/checkout/course-order-form.tsx`,
+`src/components/admin/admin-nav.tsx`.
+
+Nothing for the client to decide from this session - the one open question
+BUILD-PLAYBOOK-V2.md raised (OQ6-slip) was already answered by its own
+schema note, as above.
+
+I independently re-verified this session live in the browser end to end, not
+just via typecheck/lint/build: a fresh student uploaded a slip against a new
+bank-transfer order, an admin viewed it through the authed serve route
+(headers confirmed), approved it (order flipped to `paid`, confirmed live in
+Postgres), and a second order was rejected with a required note, then
+successfully re-uploaded against the SAME order (confirmed via `bank_transfer_
+slips` staying at one row, `review_status` resetting to `pending`, the old
+file's row replaced in place) - the full happy path and the full reject-then-
+retry path both work exactly as designed. All test data and the two uploaded
+files were cleaned up afterward.
+
+**One pre-existing papercut found during that live testing, not an S10
+regression:** `SlipDecisionForm` is a faithful, deliberate copy of the
+existing `DecisionForm`/`ReportDecisionForm` pattern (uncontrolled radio
+group, uncontrolled `TextArea`) - and that existing pattern has a real, minor
+UX gotcha, inherited rather than introduced: selecting "Reject" and clicking
+Save with no note yet typed triggers the server's field-validation refusal,
+and the refusal's `form.reset()` (the same mechanism CLAUDE.md's S6 section
+already documents for controlled `<select>`s) clears the just-made radio
+selection along with the empty note field. The admin then has to re-select
+"Reject" AND retype the note together in one attempt rather than just adding
+the note to what was already selected. Confirmed this is not S10-specific by
+reading `decision-form.tsx` (S3): identical uncontrolled structure, same
+exposure. Not fixed here - fixing it well means touching all three decision
+forms for consistency, which is outside a single "purely additive" session's
+scope. Worth a small follow-up session if it becomes an actual annoyance in
+practice; low severity, since a native "please select one" prompt makes the
+lost selection obvious rather than silently wrong.
 
 ## Local development
 

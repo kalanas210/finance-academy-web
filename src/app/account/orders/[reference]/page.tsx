@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { BankTransferPayment } from "@/components/checkout/bank-transfer-payment";
 import { PageHero } from "@/components/layout/page-hero";
 import { Panel, Pill, Row, Rows } from "@/components/ui/panel";
 import { formatMinor } from "@/lib/money";
@@ -22,6 +23,18 @@ const PAYMENT_METHOD_LABEL: Record<string, string> = {
   payhere: "PayHere",
   paypal: "PayPal",
   manual: "Manual",
+};
+
+const SLIP_LABEL: Record<string, string> = {
+  pending: "Under review",
+  approved: "Approved",
+  rejected: "Not accepted",
+};
+
+const SLIP_TONE: Record<string, "neutral" | "ok" | "warn" | "muted"> = {
+  pending: "warn",
+  approved: "ok",
+  rejected: "muted",
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -50,7 +63,7 @@ export default async function OrderDetailPage({
   const detail = await orderByReference(reference, user.id);
   if (!detail) notFound();
 
-  const { order, courseName, categoryPath, payment } = detail;
+  const { order, courseName, categoryPath, payment, slip } = detail;
   const hours = await hoursSummaryForOrder(order.id, order.hoursPurchased);
 
   return (
@@ -91,27 +104,57 @@ export default async function OrderDetailPage({
           </div>
 
           <aside className="grid content-start gap-6">
-            <Panel title="Payment">
-              {payment ? (
+            {order.paymentMethod === "bank_transfer" ? (
+              <Panel title="Payment">
                 <Rows>
-                  <Row label="Method" value={PAYMENT_METHOD_LABEL[payment.provider] ?? payment.provider} />
-                  <Row label="Status" value={payment.status} />
-                  {payment.provider === "simulated" ? (
-                    <Row
-                      label="Note"
-                      value="No payment keys are configured here, so no money moved for this order."
-                    />
-                  ) : null}
-                  {payment.paidAt ? (
-                    <Row label="Paid" value={payment.paidAt.toLocaleString("en-NZ", { dateStyle: "medium", timeStyle: "short" })} />
-                  ) : null}
+                  <Row label="Method" value="Bank transfer" />
+                  <Row
+                    label="Slip"
+                    value={
+                      slip ? (
+                        <Pill tone={SLIP_TONE[slip.reviewStatus]}>{SLIP_LABEL[slip.reviewStatus]}</Pill>
+                      ) : (
+                        "Not uploaded"
+                      )
+                    }
+                  />
                 </Rows>
-              ) : (
-                <p className="text-[0.9rem] text-ink-500">
-                  No payment recorded against this order yet.
-                </p>
-              )}
-            </Panel>
+
+                {slip?.reviewStatus === "rejected" && slip.reviewNotes ? (
+                  <p className="mt-4 text-[0.9rem] leading-relaxed whitespace-pre-wrap text-ink-700">
+                    {slip.reviewNotes}
+                  </p>
+                ) : null}
+
+                {order.status === "slip_rejected" ? (
+                  <div className="mt-5">
+                    <BankTransferPayment mode="reupload" orderId={order.id} />
+                  </div>
+                ) : null}
+              </Panel>
+            ) : (
+              <Panel title="Payment">
+                {payment ? (
+                  <Rows>
+                    <Row label="Method" value={PAYMENT_METHOD_LABEL[payment.provider] ?? payment.provider} />
+                    <Row label="Status" value={payment.status} />
+                    {payment.provider === "simulated" ? (
+                      <Row
+                        label="Note"
+                        value="No payment keys are configured here, so no money moved for this order."
+                      />
+                    ) : null}
+                    {payment.paidAt ? (
+                      <Row label="Paid" value={payment.paidAt.toLocaleString("en-NZ", { dateStyle: "medium", timeStyle: "short" })} />
+                    ) : null}
+                  </Rows>
+                ) : (
+                  <p className="text-[0.9rem] text-ink-500">
+                    No payment recorded against this order yet.
+                  </p>
+                )}
+              </Panel>
+            )}
           </aside>
         </div>
       </section>

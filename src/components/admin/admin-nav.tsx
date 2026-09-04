@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   Banknote,
   Flag,
+  Landmark,
   LayoutDashboard,
   MessagesSquare,
   ShieldCheck,
@@ -35,6 +36,8 @@ const LINKS = [
      after the lessons those payouts are earned from and before accounts
      moves into safety territory. */
   { href: "/admin/payouts", label: "Payouts", icon: Banknote },
+  /* The other money-adjacent operational screen, right beside payouts. */
+  { href: "/admin/payments/transfers", label: "Bank transfers", icon: Landmark },
   /* Accounts, then the two safety screens, then the pricing one: a report has
      a 48 hour clock on it and the price list does not, and a suspension is
      the one lever this screen has over an account already misbehaving in
