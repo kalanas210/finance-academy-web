@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { desc, eq } from "drizzle-orm";
 import {
+  BookOpen,
   CalendarDays,
   CircleAlert,
   CircleCheck,
@@ -18,6 +19,7 @@ import { Notice, Panel, Row, Rows } from "@/components/ui/panel";
 import { bookingCountsForStudent } from "@/lib/booking-queries";
 import { unreadTotalForStudent } from "@/lib/chat/queries";
 import { getDb } from "@/lib/db";
+import { ordersForStudent } from "@/lib/order-queries";
 import { consents } from "@/lib/db/schema";
 import { ageInYears, parseDateOfBirth } from "@/lib/age";
 import { logoutAction } from "@/lib/auth-actions";
@@ -45,6 +47,7 @@ export default async function AccountPage() {
 
   const bookings = await bookingCountsForStudent(user.id);
   const unread = await unreadTotalForStudent(user.id);
+  const orders = await ordersForStudent(user.id);
 
   const dob = user.dateOfBirth ? parseDateOfBirth(user.dateOfBirth) : null;
   const age = dob ? ageInYears(dob) : null;
@@ -208,6 +211,29 @@ export default async function AccountPage() {
                   className="mt-4 w-full"
                 >
                   {bookings.upcoming + bookings.past > 0 ? "See your bookings" : "Find a teacher"}
+                </ButtonLink>
+              </div>
+
+              {/* S9. Same reasoning as the bookings card above: the header
+                  cannot tell whether anybody is signed in, so this is the
+                  only place a permanent "Your orders" link can honestly go. */}
+              <div className="rounded-2xl border border-line bg-white p-6 shadow-[var(--shadow-card)]">
+                <p className="flex items-center gap-2 text-[0.9rem] font-semibold text-ink-900">
+                  <BookOpen className="size-4 text-brand-600" />
+                  Your orders
+                </p>
+                <p className="mt-2 text-[0.85rem] leading-relaxed text-ink-500">
+                  {orders.length > 0
+                    ? `${orders.length} ${orders.length === 1 ? "course" : "courses"} bought so far.`
+                    : "Nothing bought yet. Choose a course and how many hours you would like."}
+                </p>
+                <ButtonLink
+                  href={orders.length > 0 ? "/account/orders" : "/courses"}
+                  variant="outline"
+                  size="sm"
+                  className="mt-4 w-full"
+                >
+                  {orders.length > 0 ? "See your orders" : "Browse courses"}
                 </ButtonLink>
               </div>
 

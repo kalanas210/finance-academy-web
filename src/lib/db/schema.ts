@@ -936,6 +936,10 @@ export const payments = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
+    /** S9's order-checkout FK. Distinct from `orderId` below, which is the
+        human LL- reference text column PayHere/Stripe already send back;
+        this is a real uuid FK to `orders.id`. */
+    orderRowId: uuid("order_row_id").references(() => orders.id, { onDelete: "set null" }),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
 
     provider: paymentProviderEnum("provider").notNull(),
@@ -963,6 +967,7 @@ export const payments = pgTable(
     uniqueIndex("payments_provider_payment_uidx").on(t.provider, t.providerPaymentId),
     index("payments_order_id_idx").on(t.orderId),
     index("payments_booking_idx").on(t.bookingId),
+    index("payments_order_row_idx").on(t.orderRowId),
   ],
 );
 

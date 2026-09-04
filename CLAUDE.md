@@ -1159,6 +1159,133 @@ Nothing for the client to decide yet - S8 is pure foundation. The first real
 product decisions from `BUILD-PLAYBOOK-V2.md`'s open-questions list (OQ1-OQ12)
 start mattering from S9 onward.
 
+## What S9 built, and what it constrains
+
+The real student booking flow: `/courses` rebuilt (subject/hours/comment,
+Stripe-only), `orders`, and the removal of the old teacher/slot-picker
+checkout wherever it was safe to. Same branch, same three-lens-review-then-
+fix discipline as S8.
+
+- **The playbook's own S9 removal list was substantially unsafe as written,
+  and the build contract caught this by tracing every call site rather than
+  copying the list.** `gigs` is **not** dropped this session (deferred to
+  S12): `fulfilPayment` still joins it and is still called by PayHere,
+  PayPal and the simulate route, none of which are removed until S12.
+  `checkout/[gigId]/page.tsx` is **gutted, not deleted**: it still renders
+  `GroupCheckoutFlow` for a group gig (removed S11, not S9). `booking/
+  checkout.ts` is **gutted, not deleted**: `group-checkout.ts` and
+  `chat/offer-checkout.ts` still import `offeredSlot`/`planFor`/`providerFor`/
+  `simulatedReason`/`splitName`/`toCheckoutProvider` from it. `availability-
+  queries.ts`'s `slotsForGig`, `booking/slots.ts` in full, `api/gigs/[gigId]/
+  availability`, `api/checkout/[reference]/status`, `api/checkout/[reference]/
+  simulate`, and `checkout/confirmed/[reference]/page.tsx` are **all
+  untouched** - each still has a live reader among group checkout, offer
+  checkout, or (for `booking/slots.ts`) the teacher's own permanent
+  availability editor, which has nothing to do with this pivot at all.
+  `src/components/teachers/gig-card.tsx` got one small additive fix (its
+  one-to-one "Book a time" href), the one change this session made outside
+  its own new files to something otherwise on the untouched list - without
+  it, a live teacher-profile page would have grown a dead link the moment
+  this session shipped.
+- **`payments.order_row_id`** (uuid, FK to `orders.id`, indexed as
+  `payments_order_row_idx`) is additive, sitting beside the existing
+  `booking_id` FK. `payments.order_id` (a pre-existing **text** column
+  holding the `LL-` reference, unrelated to either FK) is untouched - the new
+  FK needed a different name precisely to avoid colliding with it.
+- **`fulfilOrderPayment` (`src/lib/booking/order-fulfil.ts`) is the order
+  analog of `fulfilPayment`, not a branch bolted onto it.** Its whole job is
+  "mark this order's payment row paid, flip `orders.status` to `paid`" - no
+  slot, no lesson session, no Whereby room, no ledger entry yet (that starts
+  in S11, once an `order_session` actually exists to attach one to). The one
+  piece kept verbatim from `fulfilPayment` is the idempotency shape: the
+  `payments` insert with `.onConflictDoNothing` on `(provider,
+  provider_payment_id)` runs first, inside a transaction, so a replayed
+  webhook is a no-op.
+- **The Stripe webhook tells an order-shaped payment apart from a gig/group/
+  offer one by `intent.metadata.kind === "order"`**, checked before the
+  pre-existing `offerHoldsFor`/`fulfilPayment` branching, which is otherwise
+  byte-for-byte unchanged below it.
+- **`startOrderCheckout` (`src/lib/booking/order-checkout.ts`) never trusts
+  the browser for price, currency or region.** It re-reads the course row,
+  re-validates hours (1-50, half-hour steps - `MAX_HOURS`/`MIN_HOURS`/
+  `HOURS_STEP`, BUILD-PLAYBOOK-V2.md's OQ11 default, not client-confirmed),
+  and derives the region server-side from `getRegion()`, the same way
+  `startCheckout` freezes it onto a hold. An `orders` row is inserted
+  BEFORE the Stripe PaymentIntent is created, so a webhook landing before
+  the HTTP response returns still has a row to find by reference.
+- **`/courses` is deliberately public, not gated behind `requireUser()`.**
+  It is still every top-of-funnel CTA's destination site-wide (nav, hero,
+  every regional landing, the CTA band) and still listed in `sitemap.ts` as
+  crawlable - the same class of page as `/teachers`, not `/checkout/
+  [gigId]`. Only `POST /api/orders/intent` requires a signed-in student,
+  independently of anything the page renders; an anonymous visitor can
+  browse the whole catalogue and see prices, and submitting without an
+  account gets back an inline "please sign in, nothing is lost" message
+  rather than a redirect. **Do not add `requireUser()` to this page** - an
+  earlier pass during this same session did exactly that and it was caught
+  and reverted before commit, because it would have taken the entire
+  catalogue out of the sitemap's own stated crawlable set and put a login
+  wall in front of every homepage CTA.
+- **The category tree is fetched once, whole, server-side, and handed to a
+  client component that does the cascading selection in memory** - no
+  `GET /api/courses/categories?parent=` round trip. `src/lib/courses-
+  queries.ts` (`activeCategoryTree`/`activeCoursesForCategory`) is
+  deliberately separate from S8's admin-only `subjects-queries.ts`, which
+  returns inactive rows and is documented as admin-only; the public path
+  filters to `isActive: true` at every level.
+- **I found and fixed a real gap none of the three review lenses caught:
+  the new order-checkout path had no simulated-mode fallback.** As built,
+  `startOrderCheckout` refused outright ("Card payments are not finished
+  being set up here") whenever Stripe was unconfigured, instead of
+  degrading into the labelled simulated mode CLAUDE.md's stack-wide rule
+  and the client's own "build every session against the keyless/simulated
+  paths first" decision both require - the same fallback `providerFor`/
+  `planFor` already give the gig/group/offer flows. Since this dev
+  environment has no real Stripe keys, this would have made it impossible
+  to create a real paid order (and therefore to test S11/S12) without either
+  wiring live Stripe test keys early or hand-writing rows into Postgres
+  every time. Fixed after S9's own review/fix pass had already completed,
+  found during my own independent verification, not the workflow's:
+  - `fulfilOrderPayment` now takes `provider: "stripe" | "simulated"` as a
+    parameter (it no longer hardcodes `"stripe"`), so a simulated order's
+    `payments` row is honestly marked and therefore correctly excluded from
+    a future payout query the same way a simulated `bookings` payment
+    always has been.
+  - `startOrderCheckout` returns `{ ok: true, reference, provider:
+    "simulated" }` (no Stripe intent created) when `stripeConfigured()` or
+    the publishable key is missing, instead of refusing.
+  - New route `POST /api/orders/[reference]/simulate` - the order analog of
+    `/api/checkout/[reference]/simulate` for the one case that route was
+    never built to cover (an order has no `booking_holds` row to read a
+    frozen provider off, since nothing is held before payment in this
+    flow). Re-checks `stripeConfigured()` itself before confirming, exactly
+    like the old route re-checks `providerFor`, so a key added between the
+    intent call and this click cannot be silently skipped.
+  - `course-order-form.tsx` calls this new route directly (skipping
+    `<StripePayment>` entirely) when `/api/orders/intent` answers
+    `provider: "simulated"`, shows a labelled "running in simulated mode,
+    no money moves" notice while it does, then routes to `/account/orders/
+    <reference>`.
+  - The order detail page now reads `payments.provider` honestly
+    (`PAYMENT_METHOD_LABEL`) instead of hardcoding "Card, via Stripe", with
+    an explicit note on a simulated row that no money moved.
+  - Verified live, end to end, after the fix: an anonymous visitor sees the
+    public catalogue; a signed-in student picks CIMA -> CIMA Level 1 ->
+    Accounting, 4 hours, sees "US$64" recalculate live; submitting runs the
+    simulated path to a real `orders` row (`status: paid`) and a real
+    `payments` row (`provider: simulated`, correctly linked via
+    `order_row_id`); the order detail page shows both honestly. Cleaned up
+    after.
+
+Independently re-verified by me: `npm run typecheck`/`lint`/`build` all
+clean from a fresh shell (8 pre-existing warnings, down from S8's 10 since
+`packages-preview.tsx`'s two carried none of their own); every file on the
+standing non-goals list (`fulfil.ts`, `payhere.ts`, `paypal.ts`, their
+routes, `offer-checkout.ts`, `holds.ts`, `availability-queries.ts`,
+`booking/slots.ts`) confirmed at zero diff against the prior commit; the
+live database confirms `gigs` still has its rows and `payments.order_row_id`
+exists with its FK and index.
+
 ## Local development
 
 ```bash

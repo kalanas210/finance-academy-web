@@ -4,6 +4,7 @@ import type Stripe from "stripe";
 import { audit } from "@/lib/audit";
 import { fulfilPayment, recordRefund } from "@/lib/booking/fulfil";
 import { fulfilOfferPayment, offerHoldsFor } from "@/lib/booking/offer-fulfil";
+import { fulfilOrderPayment } from "@/lib/booking/order-fulfil";
 import { sendBookingNotifications } from "@/lib/email";
 import type { Currency } from "@/lib/regions";
 import { getStripe, stripeWebhookConfigured, verifyStripeEvent } from "@/lib/stripe";
@@ -99,6 +100,76 @@ async function handlePaymentIntentSucceeded(
     paidAt: eventTime(event),
     rawPayload: event,
   } as const;
+
+  /*
+   * S9 orders. `kind: "order"` is the one metadata field nothing else in this
+   * codebase sets (checked against this file's own `fulfilInput` above and
+   * against `chat/offer-checkout.ts`'s metadata block), so this intent was
+   * created by `startOrderCheckout` and is routed to `fulfilOrderPayment`
+   * instead of the gig/group/offer path below. An order has no slot, no hold
+   * and no lesson session, so there is nothing here for `offerHoldsFor` or
+   * `fulfilPayment` to do with it.
+   */
+  if (intent.metadata?.kind === "order") {
+    const result = await fulfilOrderPayment({
+      provider: "stripe",
+      providerPaymentId: fulfilInput.providerPaymentId,
+      reference: fulfilInput.reference,
+      amountMinor: fulfilInput.amountMinor,
+      currency: fulfilInput.currency,
+      paidAt: fulfilInput.paidAt,
+      rawPayload: fulfilInput.rawPayload,
+    });
+
+    if (result.status === "created") {
+      await audit({
+        actorId: null,
+        action: "payment.fulfilled",
+        entityType: "order",
+        entityId: result.orderId,
+        detail: {
+          reference,
+          provider: "stripe",
+          providerPaymentId: intent.id,
+          amountMinor: intent.amount_received,
+          currency,
+          eventId: event.id,
+        },
+        request: "none",
+      });
+      return;
+    }
+
+    if (result.status === "already_fulfilled") {
+      console.info(`[stripe] ${event.id} for ${reference} (order) was already fulfilled`);
+      return;
+    }
+
+    /* Terminal. The money moved, the payment row exists with no order behind
+       it, and it needs refunding by hand. Answering 200 stops Stripe retrying
+       a condition a retry cannot fix; the audit row and the log are how a
+       person finds out, exactly as the gig/group/offer path below does. */
+    console.error(
+      `[stripe] order fulfilment rejected for ${reference}: ${result.reason}. Payment ${intent.id} needs refunding.`,
+    );
+    await audit({
+      actorId: null,
+      action: "payment.rejected",
+      entityType: "payment",
+      entityId: result.paymentId ?? intent.id,
+      detail: {
+        reference,
+        provider: "stripe",
+        providerPaymentId: intent.id,
+        reason: result.reason,
+        amountMinor: intent.amount_received,
+        currency,
+        eventId: event.id,
+      },
+      request: "none",
+    });
+    return;
+  }
 
   /*
    * A custom plan is one charge and several lessons.

@@ -24,18 +24,21 @@ import { StripePayment } from "./stripe-payment";
 /**
  * Booking one seat of a group class: pick a scheduled time, say hello, pay.
  *
- * The group-seat sibling of `CheckoutFlow`, and deliberately shaped like it
- * rather than sharing a component: the two pick different things (a scheduled
- * occurrence here, a freshly generated slot there) and everything downstream
- * of the choice, the note, the payment step, the hold countdown, is close
- * enough to identical that duplicating it is cheaper and safer for a one-shot
- * parallel build than threading a "which kind of thing am I picking"
- * parameter through one shared component. Both flows still end at the same
- * `POST /api/checkout/intent` and the same `CheckoutIntentResponse`, so a
- * seat and a one-to-one lesson are paid for through the exact same rails.
+ * Originally the group-seat sibling of `CheckoutFlow`, the one-to-one
+ * component this deliberately duplicated rather than shared, on the
+ * reasoning that the two pick different things (a scheduled occurrence here,
+ * a freshly generated slot there) while everything downstream of the choice,
+ * the note, the payment step, the hold countdown, was close enough to
+ * identical that duplicating it was cheaper and safer for a one-shot parallel
+ * build than threading a "which kind of thing am I picking" parameter through
+ * one shared component. `CheckoutFlow` itself is gone as of S9 (one-to-one
+ * booking moved to `/courses`, see `src/lib/booking/order-checkout.ts`), so
+ * this is now the only survivor of that pair, still posting to
+ * `POST /api/checkout/intent` and reading the same `CheckoutIntentResponse`.
  *
  * It does not decide what anything costs, what is bookable, or write a
- * booking, for the same three reasons `CheckoutFlow`'s own docblock gives.
+ * booking; that discipline lives in `startGroupCheckout`
+ * (`src/lib/booking/group-checkout.ts`), not in this component.
  */
 
 const NOTE_MAX_LENGTH = 500;
@@ -468,9 +471,9 @@ function BackButton({ onClick, children }: { onClick: () => void; children: stri
 }
 
 /**
- * How long the seat stays held. A copy of `CheckoutFlow`'s own
- * `HoldCountdown`: both time exactly the same 15-minute hold TTL, and neither
- * is the authority on when it actually expires, the server is.
+ * How long the seat stays held. Originally a copy of the retired
+ * `CheckoutFlow`'s own `HoldCountdown`, timing the same 15-minute hold TTL;
+ * neither was ever the authority on when it actually expires, the server is.
  */
 function HoldCountdown({ expiresAt, onExpired }: { expiresAt: string; onExpired: () => void }) {
   const [remaining, setRemaining] = useState(() => remainingMs(expiresAt));
@@ -512,9 +515,10 @@ function remainingMs(expiresAt: string): number {
 }
 
 /**
- * The right form for the provider the SERVER chose. A copy of
- * `CheckoutFlow`'s own `PaymentPanel`, not exported there for other pages to
- * reuse, so duplicated here rather than editing that file.
+ * The right form for the provider the SERVER chose. Originally a copy of the
+ * retired `CheckoutFlow`'s own `PaymentPanel`, which was never exported for
+ * other pages to reuse, so it was duplicated here rather than editing that
+ * file.
  */
 function PaymentPanel({ intent }: { intent: CheckoutIntentResponse }) {
   if (intent.provider === "stripe" && intent.stripe) {

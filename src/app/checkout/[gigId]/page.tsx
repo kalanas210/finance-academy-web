@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CircleAlert, Clock3 } from "lucide-react";
-import { CheckoutFlow } from "@/components/checkout/checkout-flow";
 import { GroupCheckoutFlow } from "@/components/checkout/group-checkout-flow";
 import { PageHero } from "@/components/layout/page-hero";
 import { ButtonLink } from "@/components/ui/button";
@@ -23,6 +22,13 @@ export const metadata: Metadata = {
 
 /**
  * Checking out one gig.
+ *
+ * Group only, since S9: a one-to-one gig no longer books a teacher and a time
+ * here at all. A student buys a course and an hours total from `/courses`
+ * instead, and an admin assigns the teacher and time afterward. This page
+ * 404s a one-to-one gig id rather than rendering a picker for a flow that no
+ * longer exists; `GigCard` on a teacher's profile already points its
+ * one-to-one "Book" button at `/courses` instead of here.
  *
  * Three gates run here, in this order, and each one is the only place its rule
  * is decided.
@@ -52,6 +58,10 @@ export default async function CheckoutPage(props: { params: Promise<{ gigId: str
   if (!bookable) notFound();
 
   const { gig, teacher } = bookable;
+  /* One-to-one booking moved to /courses in S9 (see the doc comment above).
+     This route now serves group classes only; a one-to-one gig id 404s here
+     exactly as a paused gig or a withdrawn teacher already does above. */
+  if (gig.type !== "group") notFound();
   const region = await getRegion();
 
   const teacherLink = (
@@ -69,18 +79,13 @@ export default async function CheckoutPage(props: { params: Promise<{ gigId: str
      The figure the card charges is derived again inside the checkout intent,
      from the same row. Nothing about money is decided in the browser. */
   const priceLabel = formatMoney(region, gigPrices(gig));
-  const isGroup = gig.type === "group";
 
   return (
     <>
       <PageHero
         eyebrow="Book a lesson"
         title={gig.title}
-        copy={
-          isGroup
-            ? `${gig.durationMinutes} minutes with ${teacher.displayName}, in a small group.`
-            : `${gig.durationMinutes} minutes with ${teacher.displayName}, one to one.`
-        }
+        copy={`${gig.durationMinutes} minutes with ${teacher.displayName}, in a small group.`}
         breadcrumb="Book a lesson"
       >
         {teacherLink}
@@ -90,19 +95,8 @@ export default async function CheckoutPage(props: { params: Promise<{ gigId: str
         <div className="container-site">
           {!canBook(user) ? (
             <ConsentGate user={user} />
-          ) : isGroup ? (
-            <GroupCheckoutFlow
-              gigId={gig.id}
-              gigTitle={gig.title}
-              subject={gig.subject}
-              durationMinutes={gig.durationMinutes}
-              priceLabel={priceLabel}
-              teacherName={teacher.displayName}
-              teacherTimezone={teacher.timezone}
-              fallbackTimezone={fallbackTimezoneFor(region)}
-            />
           ) : (
-            <CheckoutFlow
+            <GroupCheckoutFlow
               gigId={gig.id}
               gigTitle={gig.title}
               subject={gig.subject}

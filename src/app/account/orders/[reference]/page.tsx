@@ -1,0 +1,120 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+
+import { PageHero } from "@/components/layout/page-hero";
+import { Panel, Pill, Row, Rows } from "@/components/ui/panel";
+import { formatMinor } from "@/lib/money";
+import { hoursSummaryForOrder, orderByReference } from "@/lib/order-queries";
+import { requireUser } from "@/lib/session";
+
+export const metadata: Metadata = {
+  title: "Your order",
+  robots: { index: false, follow: false },
+};
+
+/** Only "stripe" and "simulated" ever land on an order's own payment row
+    (orders have no rupee or PayPal path); the other two enum members are
+    listed anyway so this is exhaustive against `paymentProviderEnum`
+    without a default swallowing a real, unexpected value. */
+const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  stripe: "Card, via Stripe",
+  simulated: "Simulated (no money moved)",
+  payhere: "PayHere",
+  paypal: "PayPal",
+  manual: "Manual",
+};
+
+const STATUS_LABEL: Record<string, string> = {
+  pending_payment: "Awaiting payment",
+  pending_slip_review: "Bank transfer, under review",
+  paid: "Paid",
+  slip_rejected: "Bank transfer not accepted",
+  cancelled: "Cancelled",
+  refunded: "Refunded",
+};
+
+function statusTone(status: string): "neutral" | "ok" | "warn" | "muted" {
+  if (status === "paid") return "ok";
+  if (status === "cancelled" || status === "refunded" || status === "slip_rejected") return "muted";
+  return "warn";
+}
+
+export default async function OrderDetailPage({
+  params,
+}: {
+  params: Promise<{ reference: string }>;
+}) {
+  const { reference } = await params;
+  const user = await requireUser(`/account/orders/${reference}`);
+
+  const detail = await orderByReference(reference, user.id);
+  if (!detail) notFound();
+
+  const { order, courseName, categoryPath, payment } = detail;
+  const hours = await hoursSummaryForOrder(order.id, order.hoursPurchased);
+
+  return (
+    <>
+      <PageHero
+        eyebrow="Your order"
+        title={courseName}
+        copy={categoryPath || undefined}
+        breadcrumb="Orders"
+      />
+
+      <section className="py-16 lg:py-20">
+        <div className="container-site grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="grid gap-6">
+            <Panel title="Order">
+              <Rows>
+                <Row label="Reference" value={order.reference} />
+                <Row
+                  label="Status"
+                  value={<Pill tone={statusTone(order.status)}>{STATUS_LABEL[order.status] ?? order.status}</Pill>}
+                />
+                <Row label="Hours purchased" value={String(order.hoursPurchased)} />
+                <Row label="Total" value={formatMinor(order.amountMinor, order.currency)} />
+                {order.comment ? <Row label="Your note" value={order.comment} /> : null}
+              </Rows>
+            </Panel>
+
+            <Panel title="Hours used">
+              <p className="text-[0.9375rem] text-ink-700">
+                {hours.held} held, {hours.booked} booked, {hours.completed} completed,{" "}
+                {hours.available} available
+              </p>
+              <p className="mt-3 text-[0.8rem] text-ink-400">
+                An admin assigns a teacher and a time from your purchased hours. This page will show
+                each lesson here once one is scheduled.
+              </p>
+            </Panel>
+          </div>
+
+          <aside className="grid content-start gap-6">
+            <Panel title="Payment">
+              {payment ? (
+                <Rows>
+                  <Row label="Method" value={PAYMENT_METHOD_LABEL[payment.provider] ?? payment.provider} />
+                  <Row label="Status" value={payment.status} />
+                  {payment.provider === "simulated" ? (
+                    <Row
+                      label="Note"
+                      value="No payment keys are configured here, so no money moved for this order."
+                    />
+                  ) : null}
+                  {payment.paidAt ? (
+                    <Row label="Paid" value={payment.paidAt.toLocaleString("en-NZ", { dateStyle: "medium", timeStyle: "short" })} />
+                  ) : null}
+                </Rows>
+              ) : (
+                <p className="text-[0.9rem] text-ink-500">
+                  No payment recorded against this order yet.
+                </p>
+              )}
+            </Panel>
+          </aside>
+        </div>
+      </section>
+    </>
+  );
+}

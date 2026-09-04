@@ -6,7 +6,6 @@ import { LearningMethod } from "@/components/home/learning-method";
 import { WhyChoose } from "@/components/home/why-choose";
 import { Journey } from "@/components/home/journey";
 import { TeachersPreview } from "@/components/home/teachers-preview";
-import { PackagesPreview } from "@/components/home/packages-preview";
 import { TestimonialsCarousel } from "@/components/home/testimonials-carousel";
 import { FaqSection } from "@/components/home/faq-section";
 import { CtaBand } from "@/components/home/cta-band";
@@ -36,7 +35,6 @@ export function RegionLanding({ region }: { region: RegionId }) {
       <WhyChoose />
       <Journey />
       <TeachersPreview />
-      <PackagesPreview region={region} />
       <TestimonialsCarousel />
       <FaqSection />
       <CtaBand />

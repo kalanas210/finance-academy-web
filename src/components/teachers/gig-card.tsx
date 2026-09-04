@@ -19,8 +19,10 @@ import type { Gig } from "@/lib/db/schema";
 type Props = {
   gig: Pick<
     Gig,
-    /* The checkout href is /checkout/<id>, and a gig that is not live keeps a
-       pill rather than a button, so both fields have to reach the card. */
+    /* A group gig's checkout href is /checkout/<id>; a one-to-one gig now
+       points at /courses, since one-to-one booking moved to the student
+       course-order flow (S9). A gig that is not live keeps a pill rather
+       than a button, so both fields have to reach the card either way. */
     | "id"
     | "status"
     | "title"
@@ -108,8 +110,8 @@ export function GigCard({ gig }: Props) {
           led straight to a 404 would be worse than a plain "not yet".
         */}
         {bookable ? (
-          <ButtonLink href={`/checkout/${gig.id}`} size="sm">
-            {group ? "Book a seat" : "Book a time"} <Arrow />
+          <ButtonLink href={group ? `/checkout/${gig.id}` : "/courses"} size="sm">
+            {group ? "Book a seat" : "Book through Courses"} <Arrow />
           </ButtonLink>
         ) : (
           <Pill tone="neutral">{group ? "Group booking opens soon" : "Booking opens soon"}</Pill>

@@ -366,10 +366,13 @@ export type BookableGig = {
  *
  * Returns null when there is no database, the id is not a uuid, the gig is
  * missing or not live, or the teacher is not approved and live. It deliberately
- * does NOT filter on gig.type: `/checkout/[gigId]` is the caller that decides,
- * and since S7 it renders `GroupCheckoutFlow` for a group gig and `CheckoutFlow`
- * for a one-to-one one, so both types are genuinely bookable through the row
- * this function returns.
+ * does NOT filter on gig.type, even though `/checkout/[gigId]` itself has been
+ * group-only since S9 and 404s a one-to-one row this function hands back: the
+ * other callers below (`group-checkout.ts`, `chat/offer-checkout.ts`,
+ * `chat/offers.ts`, the PayPal create route, `availability-queries.ts`) still
+ * need a one-to-one gig's row for group-occurrence conflict checks, custom
+ * offers and PayPal, none of which are retired yet, so the type filter stays
+ * out of this function and lives instead in whichever caller needs it.
  */
 export async function bookableGig(gigId: string): Promise<BookableGig | null> {
   const db = getDb();

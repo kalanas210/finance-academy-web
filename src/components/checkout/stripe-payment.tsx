@@ -46,9 +46,18 @@ export type StripePaymentProps = {
   reference: string;
   /** "LKR 4,500". Shown on the button so the reader sees it as they commit. */
   amountLabel: string;
+  /**
+   * Where a successful (or unclear) payment sends the reader. Defaults to
+   * `/checkout/confirmed/<reference>` for every existing caller (group and
+   * offer checkout), which pass nothing and keep today's behaviour exactly.
+   * S9's course-order checkout is the first caller to pass its own,
+   * `/account/orders/<reference>`, since `/checkout/confirmed` stays reserved
+   * for the gig/group/offer flows.
+   */
+  confirmedHref?: string;
 };
 
-export function StripePayment({ payload, reference, amountLabel }: StripePaymentProps) {
+export function StripePayment({ payload, reference, amountLabel, confirmedHref }: StripePaymentProps) {
   const stripePromise = useMemo(
     () => stripeFor(payload.publishableKey),
     [payload.publishableKey],
@@ -76,12 +85,17 @@ export function StripePayment({ payload, reference, amountLabel }: StripePayment
         },
       }}
     >
-      <StripeForm payload={payload} reference={reference} amountLabel={amountLabel} />
+      <StripeForm
+        payload={payload}
+        reference={reference}
+        amountLabel={amountLabel}
+        confirmedHref={confirmedHref}
+      />
     </Elements>
   );
 }
 
-function StripeForm({ payload, reference, amountLabel }: StripePaymentProps) {
+function StripeForm({ payload, reference, amountLabel, confirmedHref }: StripePaymentProps) {
   const stripe = useStripe();
   const elements = useElements();
   const router = useRouter();
@@ -93,7 +107,7 @@ function StripeForm({ payload, reference, amountLabel }: StripePaymentProps) {
   const [checkStatus, setCheckStatus] = useState(false);
   const [ready, setReady] = useState(false);
 
-  const confirmedHref = `/checkout/confirmed/${reference}`;
+  const resolvedConfirmedHref = confirmedHref ?? `/checkout/confirmed/${reference}`;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -139,7 +153,7 @@ function StripeForm({ payload, reference, amountLabel }: StripePaymentProps) {
      * still be processing, and the rows are written by the webhook either way.
      * The confirmed page asks the server and says what is true.
      */
-    router.push(confirmedHref);
+    router.push(resolvedConfirmedHref);
   }
 
   return (
@@ -153,7 +167,7 @@ function StripeForm({ payload, reference, amountLabel }: StripePaymentProps) {
           {submitting ? "Taking payment" : `Pay ${amountLabel}`}
         </Button>
         {checkStatus ? (
-          <ButtonLink href={confirmedHref} variant="outline">
+          <ButtonLink href={resolvedConfirmedHref} variant="outline">
             Check your booking
           </ButtonLink>
         ) : null}

@@ -57,6 +57,13 @@
       "when": 1788528311681,
       "tag": "0007_unknown_spencer_smythe",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1788532547693,
+      "tag": "0008_misty_echo",
+      "breakpoints": true
     }
   ]
 }
