@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Banknote,
+  CalendarClock,
   Flag,
   Landmark,
   LayoutDashboard,
@@ -46,6 +47,10 @@ const LINKS = [
   { href: "/admin/reports", label: "Reports", icon: Flag },
   { href: "/admin/conversations", label: "Conversations", icon: MessagesSquare },
   { href: "/admin/subjects", label: "Subjects & pricing", icon: SlidersHorizontal },
+  /* S11: the other pivot-era screen, beside Subjects & pricing, matching the
+     "beside the related operational screen" convention Bank transfers set
+     in S10. */
+  { href: "/admin/orders", label: "Orders", icon: CalendarClock },
 ];
 
 export function AdminNav() {

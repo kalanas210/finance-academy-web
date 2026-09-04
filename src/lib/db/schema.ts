@@ -158,6 +158,7 @@ export const paymentStatusEnum = pgEnum("payment_status", [
 export const conversationSourceEnum = pgEnum("conversation_source", [
   "booking",
   "custom_request",
+  "order",
 ]);
 
 export const customRequestStatusEnum = pgEnum("custom_request_status", [
@@ -976,6 +977,14 @@ export const ledgerEntries = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
+    /* S11: the order-session-sourced counterpart to bookingId above. Nullable,
+       parallel FK - bookings still exists (deferred to S12, see
+       BUILD-PLAYBOOK-V2.md S11 contract's traced verdict), so a row is
+       created against exactly one of the two, never both. Declared below;
+       the arrow keeps the reference lazy so declaration order doesn't matter. */
+    orderSessionId: uuid("order_session_id").references(() => orderSessions.id, {
+      onDelete: "set null",
+    }),
     paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "set null" }),
     teacherProfileId: uuid("teacher_profile_id").references(() => teacherProfiles.id, {
       onDelete: "set null",
@@ -1002,6 +1011,7 @@ export const ledgerEntries = pgTable(
   (t) => [
     index("ledger_entries_teacher_idx").on(t.teacherProfileId),
     index("ledger_entries_batch_idx").on(t.payoutBatchId),
+    index("ledger_entries_order_session_idx").on(t.orderSessionId),
   ],
 );
 
@@ -1069,11 +1079,20 @@ export const conversations = pgTable(
       .notNull()
       .references(() => teacherProfiles.id, { onDelete: "cascade" }),
 
-    /* A thread needs a reason to exist: a booking, or a custom request. There
-       are no cold messages to a child. */
+    /* A thread needs a reason to exist: a booking, a custom request, or (S11)
+       an order. There are no cold messages to a child. */
     source: conversationSourceEnum("source").notNull(),
     bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
     customRequestId: uuid("custom_request_id").references(() => customRequests.id, {
+      onDelete: "set null",
+    }),
+    /* S11: added inert, populated by nobody this session - wiring an actual
+       "order" conversation writer is a real, undecided product question
+       (who initiates - student, teacher, or a new admin-write capability),
+       flagged rather than assumed. See BUILD-PLAYBOOK-V2.md S11 contract,
+       Build A non-goals. */
+    orderId: uuid("order_id").references(() => orders.id, { onDelete: "set null" }),
+    orderSessionId: uuid("order_session_id").references(() => orderSessions.id, {
       onDelete: "set null",
     }),
 

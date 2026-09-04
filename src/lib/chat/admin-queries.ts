@@ -408,7 +408,7 @@ export type AdminConversationRow = {
   blockedCount: number;
   /** ISO UTC of the newest DELIVERED message, or null. */
   lastMessageAt: string | null;
-  source: "booking" | "custom_request";
+  source: "booking" | "custom_request" | "order";
 };
 
 /**
@@ -510,7 +510,7 @@ export async function searchConversations(input: {
     messageCount: row.messageCount ?? 0,
     blockedCount: row.blockedCount ?? 0,
     lastMessageAt: row.lastMessageAt?.toISOString() ?? null,
-    source: row.source as "booking" | "custom_request",
+    source: row.source as "booking" | "custom_request" | "order",
   }));
 }
 

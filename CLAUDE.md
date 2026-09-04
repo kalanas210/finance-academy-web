@@ -1410,6 +1410,102 @@ scope. Worth a small follow-up session if it becomes an actual annoyance in
 practice; low severity, since a native "please select one" prompt makes the
 lost selection obvious rather than silently wrong.
 
+## What S11 built, and what it constrains
+
+The actual scheduling capability: an admin's teacher-availability calendar,
+the "assign a teacher and a time" action against a paid order's purchased
+hours, ledger entries retimed to fire at scheduling rather than at checkout,
+and the real held/booked/completed/available ring on all three surfaces.
+Same branch.
+
+- **`bookings` and `booking_holds` are NOT dropped this session, matching the
+  now-established pattern from S8/S9.** Traced precisely, not assumed: the
+  live `checkout/[gigId]/page.tsx` still renders `GroupCheckoutFlow` for a
+  group gig; `group-checkout.ts`/`chat/offer-checkout.ts` still route real
+  Stripe/PayPal/PayHere payments into `fulfilPayment`, the only writer of
+  `bookings`/`lesson_sessions`; `booking/holds.ts` has 12 live importers
+  including both of those; `conversations.bookingId` is still written by
+  `ensureConversation` for every group booking's chat thread; the account/
+  teacher bookings pages are still the only UI for a still-sellable group
+  class. All of it - `booking-actions.ts`, `booking-queries.ts`,
+  `booking/holds.ts`, `booking/policy.ts`, `booking/api-types.ts`, the
+  account/teacher bookings pages, every group-class file - defers to S12
+  alongside `gigs`. **S11 ended up almost entirely additive**, exactly as
+  expected once this pattern repeated a third time.
+- **Schema is purely additive**: `ledger_entries` gains a nullable
+  `order_session_id` FK (+ index); `conversations` gains nullable `orderId`/
+  `orderSessionId` FKs and an `"order"` value on its source enum, added
+  **inert** - nothing writes it this session, since wiring an actual
+  order-sourced conversation thread was explicitly out of scope. Three chat
+  files (`chat/access.ts`, `chat/admin-queries.ts`, `chat/queries.ts`)
+  needed their `source` type widened to `"booking" | "custom_request" |
+  "order"` purely so the read side typechecks against the wider enum -
+  zero behavioural change. `fulfil.ts`'s `DISPUTE_WINDOW_MS` constant was
+  exported (was `const`, now `export const`) so the new ledger module
+  imports the existing 24-hour figure rather than redefining it - the only
+  touch to that otherwise-untouched file.
+- **`createLedgerEntryForOrderSession`** (`src/lib/ledger/order-session-
+  ledger.ts`) is the order-session analog of what `fulfilPayment` used to do
+  at checkout time: one ledger row per scheduled session, gross/commission/
+  net pro-rated from the order's total via the existing `splitCommission`,
+  with the **remainder rule applied to all three figures independently**
+  (not gross alone) on whichever session is last to complete an order's
+  purchased hours, so the sum across an order's sessions always reconciles
+  exactly to the order's own total and its 20/80 split. Cancelling a
+  `booked` session writes a compensating `refund`-type row with all three
+  figures negated, the original `booking` row untouched - verified live:
+  scheduling 4 hours in one session wrote gross/commission/net of
+  6400/1280/5120 exactly, cancelling it wrote -6400/-1280/-5120 exactly, and
+  the order's hours ring correctly returned to 4 available.
+- **`payouts.ts` needed a real fix, not just a "no change needed" note**:
+  `eligibleLedgerRows`/`ledgerRowsForTeacher` originally joined only through
+  `bookings` to find a row's currency/teacher context, which would have
+  silently excluded every order-session-sourced ledger row from a payout
+  batch. Fixed to `LEFT JOIN` both `bookings` and `order_sessions` so a
+  payout batch actually pays out order-sourced earnings too - confirmed
+  byte-identical for existing booking-sourced rows.
+- **The adversarial review caught a genuine concurrency bug, not a
+  theoretical one**: the admin scheduler's overlap check ran as a plain,
+  unlocked `SELECT` *before* the write transaction opened, and the new
+  `order_sessions_teacher_starts_uidx` partial unique index only rejects an
+  identical `starts_at`, never an overlapping range - so two admins
+  scheduling the same teacher for overlapping-but-different-start-time
+  windows could both read "free" and both commit, double-booking the
+  teacher with no error to either admin. Fixed with two `pg_advisory_xact_
+  lock` calls (the same idiom `chat/access.ts` and `lessons/attendance.ts`
+  already use), acquired teacher-then-order inside the transaction, around
+  the re-validation and insert - the same reasoning CLAUDE.md's own S7
+  section gives for moving group-seat capacity off a unique index and onto
+  a row lock ("a unique index can only express 'at most one', never" a
+  richer constraint), applied here for the first time to `order_sessions`.
+  This also closed a second, narrower issue the same lock naturally fixes:
+  the ledger's "is this the last session" sum could otherwise be evaluated
+  by two concurrent transactions before either committed.
+- **The teacher's own view (`/teacher/orders`, `/teacher/orders/
+  [reference]`) shows the full order-level ring**, not narrowed to their own
+  sessions, per BUILD-PLAYBOOK-V2.md section 5.4's explicit requirement that
+  student, teacher and admin all see the same breakdown - `orderDetailForTeacher`
+  gates access with a real ownership check (a session on this order must
+  belong to this teacher) but then returns the unfiltered order aggregate.
+  `HoursRing` (`src/components/orders/`) is one shared presentation
+  component, reused unmodified by the admin, student and teacher surfaces.
+- **Google Calendar/Meet integration is genuinely absent from this
+  session**, confirmed by grep: `order_sessions.googleEventId`/
+  `googleMeetLink` are set and stay null. That is S12.
+
+Independently re-verified by me, live, not just via typecheck/lint/build
+(which are clean: 0 errors, same 8 pre-existing warnings): created a real
+4-hour paid order (simulated Stripe), seeded a teacher's weekly availability
+and a `teacher_subjects` link, scheduled the full 4 hours as one session
+through the actual admin UI (teacher picker correctly filtered to qualified
+teachers only, calendar correctly built from `availabilityFor`), confirmed
+the ledger row's exact numbers and the notification-sent timestamps in
+Postgres, cancelled the session through the UI and confirmed the compensating
+ledger row and the hours ring flipping back to "4 available" on both the
+admin and the student's own order page. `bookings`/`booking_holds`/`gigs`
+row counts confirmed unchanged (6/3/18) before and after. All test data
+cleaned up after.
+
 ## Local development
 
 ```bash

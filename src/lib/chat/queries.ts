@@ -75,7 +75,9 @@ export type ConversationListItem = {
   otherName: string;
   /** The teacher's public slug. Present on both lists; the student list links it. */
   teacherSlug: string;
-  source: "booking" | "custom_request";
+  /* Read-side: includes S11's inert "order" value - see
+     BUILD-PLAYBOOK-V2.md S11 contract, Build A non-goals. */
+  source: "booking" | "custom_request" | "order";
   /** ISO UTC, or null when nothing has been delivered yet. */
   lastMessageAt: string | null;
   /** First 90 characters of the newest DELIVERED message. "" when there is none. */
@@ -139,7 +141,7 @@ export type ThreadView = {
   teacherName: string;
   teacherSlug: string;
   teacherProfileId: string;
-  source: "booking" | "custom_request";
+  source: "booking" | "custom_request" | "order";
   /** The zone every time in this thread is rendered in. */
   timezone: string;
   messages: ThreadMessage[];

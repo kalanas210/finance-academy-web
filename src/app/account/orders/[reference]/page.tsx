@@ -3,10 +3,12 @@ import { notFound } from "next/navigation";
 
 import { BankTransferPayment } from "@/components/checkout/bank-transfer-payment";
 import { PageHero } from "@/components/layout/page-hero";
-import { Panel, Pill, Row, Rows } from "@/components/ui/panel";
+import { HoursRing } from "@/components/orders/hours-ring";
+import { Empty, Panel, Pill, Row, Rows } from "@/components/ui/panel";
 import { formatMinor } from "@/lib/money";
 import { hoursSummaryForOrder, orderByReference } from "@/lib/order-queries";
 import { requireUser } from "@/lib/session";
+import { orderSessionsForStudent } from "@/lib/teacher-order-queries";
 
 export const metadata: Metadata = {
   title: "Your order",
@@ -46,6 +48,19 @@ const STATUS_LABEL: Record<string, string> = {
   refunded: "Refunded",
 };
 
+const SESSION_STATUS_LABEL: Record<string, string> = {
+  held: "Held",
+  booked: "Booked",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+
+function sessionStatusTone(status: string): "neutral" | "ok" | "warn" | "muted" {
+  if (status === "booked" || status === "completed") return "ok";
+  if (status === "cancelled") return "muted";
+  return "warn";
+}
+
 function statusTone(status: string): "neutral" | "ok" | "warn" | "muted" {
   if (status === "paid") return "ok";
   if (status === "cancelled" || status === "refunded" || status === "slip_rejected") return "muted";
@@ -65,6 +80,7 @@ export default async function OrderDetailPage({
 
   const { order, courseName, categoryPath, payment, slip } = detail;
   const hours = await hoursSummaryForOrder(order.id, order.hoursPurchased);
+  const sessions = await orderSessionsForStudent(order.id, user.id);
 
   return (
     <>
@@ -91,15 +107,49 @@ export default async function OrderDetailPage({
               </Rows>
             </Panel>
 
-            <Panel title="Hours used">
-              <p className="text-[0.9375rem] text-ink-700">
-                {hours.held} held, {hours.booked} booked, {hours.completed} completed,{" "}
-                {hours.available} available
+            <Panel title="Hours">
+              <HoursRing
+                held={hours.held}
+                booked={hours.booked}
+                completed={hours.completed}
+                available={hours.available}
+                totalHours={order.hoursPurchased}
+              />
+              <p className="mt-5 text-[0.8rem] text-ink-400">
+                An admin assigns a teacher and a time from your purchased hours.
               </p>
-              <p className="mt-3 text-[0.8rem] text-ink-400">
-                An admin assigns a teacher and a time from your purchased hours. This page will show
-                each lesson here once one is scheduled.
-              </p>
+            </Panel>
+
+            <Panel title="Your sessions">
+              {sessions.length === 0 ? (
+                <Empty>Nothing scheduled yet. This will show each lesson once an admin books one.</Empty>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {sessions.map((session) => (
+                    <li key={session.id} className="grid gap-1 py-4 first:pt-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[0.9375rem] font-semibold text-ink-900">
+                          {session.startsAt.toLocaleString("en-NZ", {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                            timeZone: session.timezone,
+                          })}
+                        </p>
+                        <Pill tone={sessionStatusTone(session.status)}>
+                          {SESSION_STATUS_LABEL[session.status] ?? session.status}
+                        </Pill>
+                      </div>
+                      <p className="text-[0.8rem] text-ink-500">
+                        {session.teacherName ?? "Teacher no longer on file"} · {session.hours} hour
+                        {session.hours === 1 ? "" : "s"}
+                      </p>
+                      {session.status === "cancelled" && session.cancellationReason ? (
+                        <p className="text-[0.8rem] text-ink-400">{session.cancellationReason}</p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </Panel>
           </div>
 

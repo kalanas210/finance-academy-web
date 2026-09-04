@@ -152,7 +152,12 @@ export type ConversationParticipation = {
    */
   teacherStatus: string;
   role: ChatViewerRole;
-  source: "booking" | "custom_request";
+  /* Read-side: reflects what the source column can hold, including S11's
+     "order" value (added inert, no writer yet - see BUILD-PLAYBOOK-V2.md
+     S11 contract, Build A non-goals). Write-side types below stay
+     "booking" | "custom_request" on purpose: nothing may write "order" this
+     session. */
+  source: "booking" | "custom_request" | "order";
   bookingId: string | null;
   customRequestId: string | null;
 };

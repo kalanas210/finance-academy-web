@@ -7,6 +7,7 @@ import {
   Clock3,
   LayoutDashboard,
   MessageSquare,
+  Receipt,
   UserRound,
   Wallet,
 } from "lucide-react";
@@ -25,6 +26,11 @@ import { cn } from "@/lib/utils";
  * teach, when you teach it, who has booked you, what that has earned them, and
  * who is talking to you. Earnings sits after the schedule and before messages
  * on purpose: it is what the schedule turns into once a lesson is paid for.
+ *
+ * "Your orders" (S11) sits right beside "Your schedule": an admin-scheduled
+ * order session is a different table from a `bookings` row, but from a
+ * teacher's own point of view it is still "the other place my lessons come
+ * from", so it belongs next to the schedule link rather than off on its own.
  */
 
 const LINKS = [
@@ -32,6 +38,7 @@ const LINKS = [
   { href: "/teacher/profile", label: "Your profile", icon: UserRound },
   { href: "/teacher/availability", label: "Your availability", icon: Clock3 },
   { href: "/teacher/bookings", label: "Your schedule", icon: CalendarDays },
+  { href: "/teacher/orders", label: "Your orders", icon: Receipt },
   { href: "/teacher/earnings", label: "Earnings", icon: Wallet },
   { href: "/teacher/messages", label: "Messages", icon: MessageSquare },
 ] as const;

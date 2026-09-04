@@ -136,8 +136,12 @@ export type FulfilResult =
  *
  * The dispute window. A refund asked for the morning after a lesson should not
  * have to be clawed back out of a payment already made to a teacher.
+ *
+ * Exported (S11): `src/lib/ledger/order-session-ledger.ts` imports this
+ * rather than redefining 24 hours a second time, for an order-session-sourced
+ * ledger row's own `availableAt`. Nothing else about this file changed.
  */
-const DISPUTE_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const DISPUTE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The marker a payout batch has to read.

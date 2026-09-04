@@ -1042,3 +1042,116 @@ export async function sendBookingNotifications(input: {
     return { student: { ok: false, error: message }, teacher: { ok: false, error: message } };
   }
 }
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Order session scheduled (S11)
+
+   `scheduleOrderSessionAction` (`src/lib/admin-scheduling-actions.ts`) is the
+   only caller: an admin has just picked a teacher and a time against a paid
+   order's own purchased hours. One function, one call site, following the
+   one-function-per-flow convention every other template above already
+   holds to - no separate template file. Like `sendBookingNotifications`,
+   this never throws: the caller schedules it after its own transaction has
+   already committed, so a mail failure here must not read back as a failed
+   schedule.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export async function sendOrderSessionScheduledEmails(input: {
+  reference: string;
+  courseName: string;
+  hours: number;
+  /** UTC instant. Rendered in `timezone` for both readers - there is one
+      lesson, not a student clock and a teacher clock, and this session's
+      admin-arranged model has no second party's zone to also show. */
+  startsAt: Date;
+  timezone: string;
+  studentName: string;
+  studentEmail: string;
+  teacherName: string;
+  teacherEmail: string;
+}): Promise<{ student: SendResult; teacher: SendResult }> {
+  try {
+    const orderUrl = `${siteUrl()}/account/orders/${input.reference}`;
+    const dateLabel = input.startsAt.toLocaleDateString("en-NZ", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      timeZone: isValidTimezone(input.timezone) ? input.timezone : "UTC",
+    });
+    const zone = isValidTimezone(input.timezone) ? input.timezone : "UTC";
+    const whenLine = `${dateLabel} at ${zonedTimeLabel(input.startsAt, zone)} (${timezoneLabel(zone)}, ${formatUtcOffset(zone, input.startsAt)})`;
+    const hoursLabel = `${input.hours} hour${input.hours === 1 ? "" : "s"}`;
+
+    const studentHtml = layout({
+      heading: "Your lesson is scheduled",
+      body: [
+        paragraph(
+          `Hi ${escapeHtml(firstName(input.studentName))}, a time has been set for your ${escapeHtml(input.courseName)} lesson.`,
+        ),
+        paragraph(
+          `<strong>${escapeHtml(whenLine)}</strong>, with ${escapeHtml(input.teacherName)}, for ${hoursLabel}.`,
+        ),
+        button(orderUrl, "View your order"),
+        divider(),
+        quiet("The lesson link will appear on your order page closer to the time."),
+      ].join("\n"),
+      reason: "You are receiving this because a lesson was scheduled on your order.",
+    });
+    const studentText = [
+      "Your lesson is scheduled",
+      "",
+      `Hi ${firstName(input.studentName)}, a time has been set for your ${input.courseName} lesson.`,
+      `${whenLine}, with ${input.teacherName}, for ${hoursLabel}.`,
+      "",
+      `View your order: ${orderUrl}`,
+      "",
+      "The lesson link will appear on your order page closer to the time.",
+    ].join("\n");
+
+    const teacherHtml = layout({
+      heading: "A lesson has been scheduled for you",
+      body: [
+        paragraph(
+          `Hi ${escapeHtml(firstName(input.teacherName))}, you have been assigned a ${escapeHtml(input.courseName)} lesson.`,
+        ),
+        paragraph(
+          `<strong>${escapeHtml(whenLine)}</strong>, with ${escapeHtml(input.studentName)}, for ${hoursLabel}.`,
+        ),
+        divider(),
+        quiet("This was scheduled by an admin from your declared availability."),
+      ].join("\n"),
+      reason: "You are receiving this because a lesson was scheduled against your calendar.",
+    });
+    const teacherText = [
+      "A lesson has been scheduled for you",
+      "",
+      `Hi ${firstName(input.teacherName)}, you have been assigned a ${input.courseName} lesson.`,
+      `${whenLine}, with ${input.studentName}, for ${hoursLabel}.`,
+      "",
+      "This was scheduled by an admin from your declared availability.",
+    ].join("\n");
+
+    const [student, teacher] = await Promise.all([
+      sendEmail({
+        to: input.studentEmail,
+        subject: `Your ${input.courseName} lesson is scheduled`,
+        html: studentHtml,
+        text: studentText,
+      }),
+      sendEmail({
+        to: input.teacherEmail,
+        subject: `New lesson scheduled: ${input.courseName}`,
+        html: teacherHtml,
+        text: teacherText,
+      }),
+    ]);
+
+    return { student, teacher };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Order session email failed";
+    console.error(
+      `[email] the order-session-scheduled notice for ${input.reference} could not be built: ${message}`,
+    );
+    return { student: { ok: false, error: message }, teacher: { ok: false, error: message } };
+  }
+}
