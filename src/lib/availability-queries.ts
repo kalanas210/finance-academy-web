@@ -1,20 +1,7 @@
 import "server-only";
 import { and, asc, eq, gte, lte } from "drizzle-orm";
 
-import type { AvailabilityResponse } from "@/lib/booking/api-types";
-import { busyIntervals } from "@/lib/booking/holds";
-import {
-  generateTeacherSlots,
-  isValidTimezone,
-  MAX_HORIZON_DAYS,
-  normalisePolicy,
-  serialiseSlotMap,
-  slotCounts,
-  slotWindow,
-  type DateException,
-  type SlotPolicy,
-  type WeeklyRule,
-} from "@/lib/booking/slots";
+import { normalisePolicy, type DateException, type SlotPolicy, type WeeklyRule } from "@/lib/booking/slots";
 import { getDb } from "@/lib/db";
 import {
   availabilityExceptions,
@@ -23,21 +10,22 @@ import {
   type AvailabilityException,
   type AvailabilityRule,
 } from "@/lib/db/schema";
-import { bookableGig, isUuid } from "@/lib/teacher-queries";
+import { isUuid } from "@/lib/teacher-queries";
 
 /**
  * Every database read behind the slot engine.
  *
  * The engine itself is pure and knows nothing about Postgres, so this module is
- * the only place a teacher's hours are actually fetched. The public availability
- * route, the checkout re-validation and the teacher's own editor all read
- * through here, which is what makes "when is this teacher free" one answer
- * rather than three that drift apart.
+ * the only place a teacher's hours are actually fetched. The admin scheduler's
+ * calendar overlay (`admin-scheduling-queries.ts`) and the teacher's own editor
+ * both read through here, which is what makes "when is this teacher free" one
+ * answer rather than two that drift apart.
  *
- * Occupancy is deliberately NOT read here. `busyIntervals` in the holds module
- * is the single definition of "this teacher is not free then", and it reads
- * booking_holds rather than bookings, so a checkout that has started but not
- * paid already blocks the slot.
+ * S12: `slotsForGig` (the public availability grid, `busyIntervals`-backed
+ * occupancy, and its `bookableGig` lookup) is retired along with the old
+ * gig-checkout flow and `gigs`/`booking_holds` themselves. Occupancy for the
+ * surviving admin scheduler comes from `order_sessions`
+ * (`admin-scheduling-queries.ts`'s own `teacherCalendarWindow`), not from here.
  */
 
 const MS_PER_DAY = 86_400_000;
@@ -195,82 +183,4 @@ export async function exceptionRowsFor(
       ),
     )
     .orderBy(asc(availabilityExceptions.date), asc(availabilityExceptions.startMinute));
-}
-
-/**
- * THE shared slot read.
- *
- * Called by the public availability route and by startCheckout, so the grid a
- * student is shown and the grid the server validates a payment against are the
- * same object built the same way. A browser cannot invent a time, because the
- * time it sends is checked against this.
- *
- * Returns null when the gig is missing, not live, or its teacher is not
- * publicly visible. It does not refuse a group gig: the caller decides, so a
- * group gig can still answer "booking opens soon" rather than a 404.
- */
-export async function slotsForGig(input: {
-  gigId: string;
-  studentTimezone: string;
-  now?: Date;
-}): Promise<AvailabilityResponse | null> {
-  const found = await bookableGig(input.gigId);
-  if (!found) return null;
-
-  const now = input.now ?? new Date();
-
-  /*
-   * The exception window is bounded by the hard ceiling rather than by this
-   * teacher's own horizon, because the horizon is only known once the profile
-   * has been read and a second round trip to save a few rows is a bad trade.
-   * Erring long is the safe direction: an exception past the horizon is simply
-   * never reached, while one that falls short would leave a blocked day open.
-   */
-  const config = await availabilityFor(found.teacher.id, {
-    from: utcDayKey(new Date(now.getTime() - MS_PER_DAY)),
-    to: utcDayKey(new Date(now.getTime() + (MAX_HORIZON_DAYS + 3) * MS_PER_DAY)),
-  });
-  if (!config) return null;
-
-  /* The routes answer 400 on a zone Intl does not know. If one still arrives,
-     showing the teacher's own clock is the least confusing fallback, and the
-     instants are identical either way. */
-  const studentTimezone = isValidTimezone(input.studentTimezone)
-    ? input.studentTimezone.trim()
-    : config.profile.timezone;
-
-  const { earliest, latest } = slotWindow(config.policy, now);
-  /* A day of padding at each end, so a hold that starts just outside the window
-     but overlaps a slot just inside it is still seen as busy. */
-  const busy = await busyIntervals(
-    found.teacher.id,
-    new Date(earliest.getTime() - MS_PER_DAY),
-    new Date(latest.getTime() + MS_PER_DAY),
-  );
-
-  const map = generateTeacherSlots({
-    teacherTimezone: config.profile.timezone,
-    studentTimezone,
-    rules: config.rules,
-    exceptions: config.exceptions,
-    busy,
-    durationMinutes: found.gig.durationMinutes,
-    policy: config.policy,
-    now,
-  });
-
-  return {
-    gigId: found.gig.id,
-    teacherProfileId: found.teacher.id,
-    teacherSlug: found.teacher.slug,
-    teacherName: found.teacher.displayName,
-    teacherTimezone: config.profile.timezone,
-    studentTimezone,
-    durationMinutes: found.gig.durationMinutes,
-    gigType: found.gig.type,
-    policy: config.policy,
-    days: serialiseSlotMap(map),
-    counts: slotCounts(map),
-    generatedAt: now.toISOString(),
-  };
 }

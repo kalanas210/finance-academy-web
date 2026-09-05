@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { FileText } from "lucide-react";
 
 import { UnreadBadge } from "@/components/chat/unread-badge";
-import { Empty, Pill } from "@/components/ui/panel";
+import { Empty } from "@/components/ui/panel";
 import type { ConversationListItem } from "@/lib/chat/queries";
 import { cn } from "@/lib/utils";
 
@@ -32,12 +31,11 @@ export type ConversationListProps = {
   items: ConversationListItem[];
   /** "/account/messages" or "/teacher/messages". */
   hrefBase: string;
-  viewer: "student" | "teacher";
   /** Shown inside <Empty> when items is empty. Must say what would fill it. */
   empty: string;
 };
 
-export function ConversationList({ items, hrefBase, viewer, empty }: ConversationListProps) {
+export function ConversationList({ items, hrefBase, empty }: ConversationListProps) {
   if (items.length === 0) return <Empty>{empty}</Empty>;
 
   /* One clock reading for every row on the page. Reading it inside the map
@@ -69,12 +67,6 @@ export function ConversationList({ items, hrefBase, viewer, empty }: Conversatio
                     {item.otherName}
                   </span>
                   <UnreadBadge count={item.unread} />
-                  {item.hasOpenOffer ? (
-                    <Pill tone="warn">
-                      <FileText className="size-3.5" />
-                      {viewer === "student" ? "Plan waiting for you" : "Offer sent"}
-                    </Pill>
-                  ) : null}
                 </div>
 
                 <p
@@ -88,12 +80,6 @@ export function ConversationList({ items, hrefBase, viewer, empty }: Conversatio
                       ? "A request for a custom plan. Nothing said yet."
                       : "Nothing said yet. Say hello.")}
                 </p>
-
-                {item.hasOpenOffer && item.openOfferExpiresAt ? (
-                  <p className="mt-1 text-[0.78rem] text-ink-400">
-                    {expiryLabel(item.openOfferExpiresAt, now)}
-                  </p>
-                ) : null}
               </div>
 
               <div className="flex shrink-0 items-start">
@@ -138,18 +124,6 @@ function relativeLabel(iso: string, now: number): string {
   if (gap < 5 * WEEK) return plural(Math.round(gap / WEEK), "week");
   if (gap < 365 * DAY) return plural(Math.round(gap / (30 * DAY)), "month");
   return plural(Math.round(gap / (365 * DAY)), "year");
-}
-
-/** "Expires in 3 days", or the plain fact that it has run out. */
-function expiryLabel(iso: string, now: number): string {
-  const at = Date.parse(iso);
-  if (!Number.isFinite(at)) return "";
-
-  const left = at - now;
-  if (left <= 0) return "This offer has run out.";
-  if (left < HOUR) return `Expires in ${Math.max(1, Math.round(left / MINUTE))} minutes.`;
-  if (left < DAY) return `Expires in ${Math.round(left / HOUR)} hours.`;
-  return `Expires in ${Math.max(1, Math.round(left / DAY))} days.`;
 }
 
 function plural(count: number, unit: string): string {

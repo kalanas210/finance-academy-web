@@ -2,13 +2,10 @@ import "server-only";
 import { and, asc, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { getDb, requireDb } from "@/lib/db";
 import {
-  gigs,
   teacherApplicationEvents,
   teacherDocuments,
   teacherProfiles,
   user as userTable,
-  type Gig,
-  type TeacherProfile,
 } from "@/lib/db/schema";
 import { slugify, type TeacherStatus } from "@/lib/teachers";
 
@@ -241,6 +238,11 @@ export async function browseTeachers(filters: TeacherFilters) {
  * email) and the admin-only `adminNotes`, none of which the page renders and
  * none of which anonymous traffic should ever be one query away from. If you
  * add a private column to `teacher_profiles`, it must stay out of this list.
+ *
+ * S12: no longer returns a `gigs` list. `gigs` is dropped along with the old
+ * gig-checkout flow; `/teachers/[slug]` no longer renders a "Lessons with X"
+ * grid (a teacher's bookable lessons are now purchased, hours-first, through
+ * `/courses`, with no per-teacher gig catalogue left to show here).
  */
 export async function publicProfile(slug: string) {
   const db = getDb();
@@ -269,13 +271,7 @@ export async function publicProfile(slug: string) {
 
   if (!profile) return null;
 
-  const liveGigs = await db
-    .select()
-    .from(gigs)
-    .where(and(eq(gigs.teacherProfileId, profile.id), eq(gigs.status, "live")))
-    .orderBy(asc(gigs.title));
-
-  return { profile, gigs: liveGigs };
+  return { profile };
 }
 
 /** Every slug worth prerendering or listing. */
@@ -313,100 +309,6 @@ export async function filterFacets() {
     curricula: collect(rows.map((r) => r.curricula)),
     languages: collect(rows.map((r) => r.languages)),
   };
-}
-
-/* ────────────────────────────────────────────────────────────────────────────
-   Gigs
-   ──────────────────────────────────────────────────────────────────────────── */
-
-export async function gigsFor(teacherProfileId: string) {
-  const db = getDb();
-  if (!db) return [];
-
-  return db
-    .select()
-    .from(gigs)
-    .where(eq(gigs.teacherProfileId, teacherProfileId))
-    .orderBy(desc(gigs.createdAt));
-}
-
-export async function gigById(id: string) {
-  const db = getDb();
-  if (!db || !isUuid(id)) return null;
-
-  const [row] = await db.select().from(gigs).where(eq(gigs.id, id)).limit(1);
-  return row ?? null;
-}
-
-export type BookableGig = {
-  gig: Gig;
-  teacher: Pick<
-    TeacherProfile,
-    | "id"
-    | "slug"
-    | "displayName"
-    | "timezone"
-    | "status"
-    | "isLive"
-    | "minNoticeHours"
-    | "bookingHorizonDays"
-    | "slotStepMinutes"
-  >;
-  teacherUser: { id: string; name: string; email: string };
-};
-
-/**
- * A gig a student may actually check out.
- *
- * One lookup rather than three, because checkout needs the gig, the teacher's
- * calendar settings and the teacher's account all at once: the account is what
- * the confirmation email is addressed to. Going through `publiclyVisible` means
- * a teacher who has been taken down stops being bookable at the same moment
- * they stop being browsable, with no second definition to keep in step.
- *
- * Returns null when there is no database, the id is not a uuid, the gig is
- * missing or not live, or the teacher is not approved and live. It deliberately
- * does NOT filter on gig.type, even though `/checkout/[gigId]` itself has been
- * group-only since S9 and 404s a one-to-one row this function hands back: the
- * other callers below (`group-checkout.ts`, `chat/offer-checkout.ts`,
- * `chat/offers.ts`, the PayPal create route, `availability-queries.ts`) still
- * need a one-to-one gig's row for group-occurrence conflict checks, custom
- * offers and PayPal, none of which are retired yet, so the type filter stays
- * out of this function and lives instead in whichever caller needs it.
- */
-export async function bookableGig(gigId: string): Promise<BookableGig | null> {
-  const db = getDb();
-  if (!db || !isUuid(gigId)) return null;
-
-  const [row] = await db
-    .select({
-      gig: gigs,
-      teacher: {
-        id: teacherProfiles.id,
-        slug: teacherProfiles.slug,
-        displayName: teacherProfiles.displayName,
-        timezone: teacherProfiles.timezone,
-        status: teacherProfiles.status,
-        isLive: teacherProfiles.isLive,
-        minNoticeHours: teacherProfiles.minNoticeHours,
-        bookingHorizonDays: teacherProfiles.bookingHorizonDays,
-        slotStepMinutes: teacherProfiles.slotStepMinutes,
-      },
-      /* Narrowed by hand. This row reaches checkout code that builds emails,
-         and the whole user row carries the age gate's own columns. */
-      teacherUser: {
-        id: userTable.id,
-        name: userTable.name,
-        email: userTable.email,
-      },
-    })
-    .from(gigs)
-    .innerJoin(teacherProfiles, eq(teacherProfiles.id, gigs.teacherProfileId))
-    .innerJoin(userTable, eq(userTable.id, teacherProfiles.userId))
-    .where(and(eq(gigs.id, gigId), eq(gigs.status, "live"), publiclyVisible))
-    .limit(1);
-
-  return row ?? null;
 }
 
 /* ────────────────────────────────────────────────────────────────────────────

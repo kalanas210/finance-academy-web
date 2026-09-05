@@ -6,6 +6,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { audit } from "@/lib/audit";
 import { teacherCalendarWindow } from "@/lib/admin-scheduling-queries";
 import { isSlotBookable } from "@/lib/booking/slots";
+import { cancelOrderSessionEvent, createOrderSessionEvent } from "@/lib/calendar/google";
 import { requireDb, type DbOrTx } from "@/lib/db";
 import { courses, orders, orderSessions, teacherProfiles, user as userTable, type Order } from "@/lib/db/schema";
 import { sendOrderSessionScheduledEmails } from "@/lib/email";
@@ -270,6 +271,16 @@ export async function scheduleOrderSessionAction(
     throw error;
   }
 
+  /* Google Calendar/Meet, after commit and before the confirmation emails so
+     a real Meet link can ride along in them - the same post-commit,
+     network-IO-outside-the-transaction discipline `ensureLessonRoom`
+     established for Whereby (S5). Never throws: a Calendar hiccup must not
+     undo a session that is already correctly booked and ledgered, it only
+     means this session has no Meet link yet (the admin settings screen shows
+     "not connected" and nothing here treats that as an error). */
+  const calendarEvent = await createOrderSessionEvent(newSessionId);
+  const meetLink = calendarEvent.status === "ready" ? calendarEvent.googleMeetLink : null;
+
   /* Everything the confirmation emails need, read once after commit. A
      failure here must not undo a session that is already correctly booked
      and ledgered - it only means nobody was told, which is logged and
@@ -305,6 +316,7 @@ export async function scheduleOrderSessionAction(
         studentEmail: student.email,
         teacherName: teacher.name,
         teacherEmail: teacherUser.email,
+        meetLink,
       });
     }
 
@@ -396,6 +408,15 @@ export async function cancelOrderSessionAction(
 
   if (!decided) {
     return { error: "That session has already changed - reload and try again." };
+  }
+
+  /* Same post-commit rule as scheduling: a Calendar failure must not undo a
+     cancellation that is already correctly recorded and ledgered. Google
+     emails both attendees its own cancellation notice for this leg; no
+     separate platform email is sent for it. */
+  const cancelledEvent = await cancelOrderSessionEvent(orderSessionId);
+  if (!cancelledEvent.ok) {
+    console.error(`[admin-scheduling] failed to cancel the calendar event for ${orderSessionId}:`, cancelledEvent.error);
   }
 
   revalidatePath(`/admin/orders/${reference}`);

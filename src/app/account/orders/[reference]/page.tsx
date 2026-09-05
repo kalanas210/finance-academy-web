@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { BankTransferPayment } from "@/components/checkout/bank-transfer-payment";
+import { MessageTeacherButton } from "@/components/chat/message-teacher-button";
 import { PageHero } from "@/components/layout/page-hero";
 import { HoursRing } from "@/components/orders/hours-ring";
 import { Empty, Panel, Pill, Row, Rows } from "@/components/ui/panel";
@@ -81,6 +82,11 @@ export default async function OrderDetailPage({
   const { order, courseName, categoryPath, payment, slip } = detail;
   const hours = await hoursSummaryForOrder(order.id, order.hoursPurchased);
   const sessions = await orderSessionsForStudent(order.id, user.id);
+  /* The newest non-cancelled session names the teacher `ensureConversation`
+     itself would find for this pair (see `newestOrderSessionLink` in
+     `src/lib/chat/access.ts`, same ordering, same filter). Sessions here are
+     already ordered `starts_at desc`, so the first match is the same row. */
+  const assignedSession = sessions.find((session) => session.status !== "cancelled");
 
   return (
     <>
@@ -154,6 +160,23 @@ export default async function OrderDetailPage({
           </div>
 
           <aside className="grid content-start gap-6">
+            {assignedSession ? (
+              <Panel title="Your teacher">
+                <p className="mb-4 text-[0.9rem] text-ink-500">
+                  {assignedSession.teacherName ?? "Your teacher"} has a lesson scheduled with you
+                  on this order.
+                </p>
+                <MessageTeacherButton
+                  teacherProfileId={assignedSession.teacherProfileId}
+                  label={
+                    assignedSession.teacherName
+                      ? `Message ${assignedSession.teacherName}`
+                      : "Message your teacher"
+                  }
+                />
+              </Panel>
+            ) : null}
+
             {order.paymentMethod === "bank_transfer" ? (
               <Panel title="Payment">
                 <Rows>

@@ -8,7 +8,8 @@ import { Empty, Notice, Panel, Pill, Row, Rows } from "@/components/ui/panel";
 import { Reveal } from "@/components/ui/reveal";
 import { ruleRowsFor } from "@/lib/availability-queries";
 import { requireUser } from "@/lib/session";
-import { gigsFor, profileForUser } from "@/lib/teacher-queries";
+import { profileForUser } from "@/lib/teacher-queries";
+import { teacherSubjectsFor } from "@/lib/teacher-subjects-queries";
 
 export const metadata: Metadata = {
   title: "Overview",
@@ -22,22 +23,24 @@ const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 /**
  * Where a teacher lands.
  *
- * Three panels and one honest note about whether anybody can actually book
- * them. Booking is live from this release, so the three things that have to be
- * true before a student can pay for a lesson are all shown here: a public
- * profile, at least one live lesson, and hours on the calendar. Missing any one
- * of them is silent everywhere else, and a teacher would otherwise sit waiting
- * for a request that cannot be made.
+ * Three panels and one honest note about whether an admin can actually assign
+ * them a lesson. S12 retired the old "at least one live gig" condition along
+ * with `gigs` itself (which courses a teacher is qualified for is now the
+ * admin-assigned `teacher_subjects` fact shown in "Your subjects" below, not
+ * something bookability hinges on), so the two things that have to be true are
+ * a public profile and hours on the calendar. Missing either is silent
+ * everywhere else, and a teacher would otherwise sit waiting to be assigned
+ * something that cannot happen yet.
  */
 export default async function TeacherDashboardPage() {
   const user = await requireUser("/teacher");
   const profile = await profileForUser(user.id);
   if (!profile || profile.status !== "approved") redirect("/account/teach");
 
-  const [gigs, rules] = await Promise.all([gigsFor(profile.id), ruleRowsFor(profile.id)]);
-
-  const live = gigs.filter((gig) => gig.status === "live").length;
-  const drafts = gigs.length - live;
+  const [subjects, rules] = await Promise.all([
+    teacherSubjectsFor(profile.id),
+    ruleRowsFor(profile.id),
+  ]);
 
   /* Only active windows count. A switched-off rule is a window the teacher has
      taken back, and the slot engine never sees one. */
@@ -46,8 +49,12 @@ export default async function TeacherDashboardPage() {
   const weeklyHours = Math.round((weeklyMinutes / 60) * 10) / 10;
   const days = WEEK_ORDER.filter((weekday) => active.some((rule) => rule.weekday === weekday));
 
-  /* The three conditions, in the order a teacher can fix them. */
-  const bookable = profile.isLive && live > 0 && active.length > 0;
+  /* S12: the old "at least one live gig" condition is gone along with `gigs`
+     itself. Which courses a teacher is qualified for is now an admin-assigned
+     fact (`teacher_subjects`), not something the teacher's own bookability
+     hinges on, so the two conditions left are a public profile and an open
+     calendar. */
+  const bookable = profile.isLive && active.length > 0;
 
   const firstName = profile.displayName.split(/\s+/)[0] || profile.displayName;
   const approvedOn = profile.verifiedAt
@@ -121,25 +128,17 @@ export default async function TeacherDashboardPage() {
         </Reveal>
 
         <Reveal className="h-full" delay={0.12}>
-          <Panel title="Your lessons" className="flex h-full flex-col">
-            {gigs.length === 0 ? (
-              <Empty>No lessons are listed on your profile yet.</Empty>
+          <Panel title="Your subjects" className="flex h-full flex-col">
+            {subjects.length === 0 ? (
+              <Empty>
+                An admin has not assigned you any subjects yet. Once they do, students booking
+                those courses can be scheduled with you.
+              </Empty>
             ) : (
               <Rows>
-                <Row label="Lessons written" value={gigs.length} />
-                <Row
-                  label="Live on your profile"
-                  value={
-                    live > 0 ? (
-                      <Pill tone="ok">
-                        {live} of {gigs.length}
-                      </Pill>
-                    ) : (
-                      <Pill tone="muted">None yet</Pill>
-                    )
-                  }
-                />
-                <Row label="Still in draft" value={drafts} />
+                {subjects.map((subject) => (
+                  <Row key={subject.id} label={subject.name} value={<Pill tone="ok">Assigned</Pill>} />
+                ))}
               </Rows>
             )}
           </Panel>
@@ -190,26 +189,21 @@ export default async function TeacherDashboardPage() {
 
       <Reveal delay={0.24}>
         {bookable ? (
-          <Notice tone="ok" icon={CalendarCheck} title="Students can book and pay you">
-            Your profile is public, your live lessons are on it, and your calendar is open, so a
-            student can pick a time and pay for it there and then. We email you as soon as one
-            lands, and everything booked shows under Your schedule. A student who cancels 24 hours
-            or more before the start is refunded in full; inside 24 hours the lesson is yours to
-            keep, and you can waive that if you would rather.
+          <Notice tone="ok" icon={CalendarCheck} title="You can be assigned lessons">
+            Your profile is public and your calendar is open, so an admin can assign you a paid
+            order&rsquo;s lesson from the hours you have declared free. We email you as soon as one is
+            scheduled, and everything assigned shows under Your schedule.
           </Notice>
         ) : (
-          <Notice tone="warn" icon={CalendarClock} title="Nobody can book you yet">
-            Booking and payments are open on Lemon Learning, and three things have to be true before
-            a student can reach you.{" "}
+          <Notice tone="warn" icon={CalendarClock} title="Nobody can assign you a lesson yet">
+            An admin schedules lessons against a teacher&rsquo;s own declared availability, and two
+            things have to be true before that can happen.{" "}
             {profile.isLive
               ? "Your profile is public."
               : "Your profile is hidden, so students cannot find you."}{" "}
-            {live > 0
-              ? `You have ${live === 1 ? "a live lesson" : `${live} live lessons`}.`
-              : "None of your lessons are live, and a student books a lesson rather than a bare time slot."}{" "}
             {active.length > 0
               ? "Your calendar is open."
-              : "Your calendar is empty, so there is no time to pick."}
+              : "Your calendar is empty, so there is no time to assign."}
           </Notice>
         )}
       </Reveal>

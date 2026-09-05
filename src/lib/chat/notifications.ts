@@ -209,83 +209,10 @@ export async function notifyNewMessage(input: {
   return result.ok ? { sent: true } : { sent: false, reason: "failed" };
 }
 
-/** Which side hears about each kind of offer event, and what it says. */
-const OFFER_COPY: Record<
-  "sent" | "accepted" | "declined" | "expired",
-  { recipient: "student" | "teacher"; subject: (other: string) => string; lines: string[] }
-> = {
-  sent: {
-    recipient: "student",
-    subject: (teacher) => `${teacher} sent you a plan`,
-    lines: [
-      "Your teacher has put together a plan with the sessions, the times and the total price.",
-      "Have a read, and if it suits you can accept it and pay for the whole plan in one go.",
-    ],
-  },
-  accepted: {
-    recipient: "teacher",
-    subject: (student) => `${student} accepted your plan`,
-    lines: [
-      "The plan has been paid for and the lessons are in your schedule.",
-      "Each session has its own lesson room, and the joining page opens shortly before it starts.",
-    ],
-  },
-  declined: {
-    recipient: "teacher",
-    subject: (student) => `${student} turned down your plan`,
-    lines: [
-      "The plan was not right this time. The conversation is still open, so you can talk it through and send another one.",
-    ],
-  },
-  expired: {
-    recipient: "teacher",
-    subject: (student) => `Your plan for ${student} has expired`,
-    lines: [
-      "The plan reached its expiry date without being accepted, so it is no longer live.",
-      "If it is still on the table, you can send a fresh one with new times.",
-    ],
-  },
-};
-
-/**
- * Tells the other side that an offer changed state.
- *
- * Shares the same 30-minute claim as the message emails, on purpose: a teacher
- * who writes two messages and then sends a plan should produce one email in that
- * half hour, not three. The thread is the place all three land anyway.
- *
- * An accepted offer is the one case that does not need its own guarantee here.
- * The payment path calls S4's `sendBookingNotifications` once per booking it
- * creates, and those are not throttled, so a student who pays for five sessions
- * still gets five confirmations with five sets of lesson details.
+/*
+ * There used to be a second notifier here, `notifyOfferEvent`, sharing this
+ * file's 30-minute claim for the four ways a custom offer could change state
+ * (sent, accepted, declined, expired). Custom offers are gone entirely (S12
+ * slice 4), and with them every caller of that function, so it is deleted
+ * rather than left as dead code nothing will ever call again.
  */
-export async function notifyOfferEvent(input: {
-  conversationId: string;
-  offerId: string;
-  kind: "sent" | "accepted" | "declined" | "expired";
-}): Promise<NotifyOutcome> {
-  const parties = await partiesFor(input.conversationId);
-  if (!parties) return { sent: false, reason: "no_recipient" };
-
-  const copy = OFFER_COPY[input.kind];
-  const to = copy.recipient === "student" ? parties.student.email : parties.teacher.email;
-  const other = copy.recipient === "student" ? parties.teacher.name : parties.student.name;
-  if (!to) return { sent: false, reason: "no_recipient" };
-
-  if (!(await claimWindow(input.conversationId, copy.recipient))) {
-    return { sent: false, reason: "throttled" };
-  }
-
-  const result = await sendNotificationEmail({
-    to,
-    subject: copy.subject(other),
-    heading: copy.subject(other),
-    lines: copy.lines,
-    action: {
-      href: threadHref(copy.recipient, input.conversationId),
-      label: "Open the conversation",
-    },
-  });
-
-  return result.ok ? { sent: true } : { sent: false, reason: "failed" };
-}

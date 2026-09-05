@@ -124,20 +124,13 @@ export async function notifyRead(
   await emit(db, { v: CHAT_PAYLOAD_VERSION, t: "read", c: input.conversationId });
 }
 
-/**
- * An offer changed state: sent, accepted, declined, withdrawn or expired.
- *
- * One event for all five. The client re-fetches the thread and renders whatever
- * the server says the offer is now, so the transition does not need to travel.
+/*
+ * There used to be a fifth notifier here, `notifyOffer`, for the five ways a
+ * custom offer could change state (sent, accepted, declined, withdrawn,
+ * expired). Custom offers are gone entirely (S12 slice 4), and with them every
+ * caller of that function, so it is deleted. The "offer" member of
+ * `ChatEventType` in `src/lib/chat/events.ts` stays: nothing emits it any more,
+ * which is the same inert-but-typed state S11 left `conversations.source`'s
+ * "order" value in before anything wrote it, and an old process mid-deploy that
+ * still expects it is exactly what that field's version comment is for.
  */
-export async function notifyOffer(
-  db: DbOrTx,
-  input: { conversationId: string; offerId: string },
-): Promise<void> {
-  await emit(db, {
-    v: CHAT_PAYLOAD_VERSION,
-    t: "offer",
-    c: input.conversationId,
-    o: input.offerId,
-  });
-}

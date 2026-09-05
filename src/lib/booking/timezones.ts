@@ -347,6 +347,24 @@ export function zonedTimeLabel(instant: Date, zone: string): string {
   return `${twelve}:${pad2(minute)} ${suffix}`;
 }
 
+/**
+ * "5:30 PM", in `timezone`, falling back to UTC for an unknown zone.
+ *
+ * Relocated from `src/components/bookings/booking-list.tsx` (S12): the chat
+ * surfaces (`message-bubble.tsx`, `thread.tsx`) render a lesson's time in the
+ * zone the booking or order session carries, and that need outlives the
+ * booking pages themselves.
+ */
+export function bookingTimeLabel(instant: Date, timezone: string): string {
+  const zone = isValidTimezone(timezone) ? timezone : "UTC";
+  return zonedTimeLabel(instant, zone);
+}
+
+/** "Times shown in Auckland, New Zealand." Relocated alongside `bookingTimeLabel`. */
+export function timezoneNote(timezone: string): string {
+  return `Times shown in ${timezoneLabel(timezone)}.`;
+}
+
 /** Minutes east of UTC at `at`. Positive for Auckland, negative for New York. */
 export function utcOffsetMinutes(zone: string, at: Date = new Date()): number {
   const parts = zonedParts(at, zone);

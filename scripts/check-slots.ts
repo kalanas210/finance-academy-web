@@ -4,8 +4,8 @@
  * Run with `npm run check:slots`. It exits non-zero on the first failing
  * assertion it finds, so it is safe to wire into a pre-deploy check.
  *
- * The slot engine, the cancellation policy and the timezone helpers are pure
- * by design: no database, no server-only, no next/*. That is what lets this
+ * The slot engine and the timezone helpers are pure by design: no database, no
+ * server-only, no next/*. That is what lets this
  * file exercise them directly, and it is the only way to test the cases that
  * matter here, because every one of them is a date months away in a zone
  * nobody's laptop is set to.
@@ -57,9 +57,7 @@ import {
   type SlotMap,
   type WeeklyRule,
 } from "../src/lib/booking/slots";
-import { FREE_WINDOW_HOURS, evaluateBookingChange, hoursUntil } from "../src/lib/booking/policy";
 import { TIMEZONE_OPTIONS, formatUtcOffset, timezoneLabel } from "../src/lib/booking/timezones";
-import { COMMISSION_PERCENT } from "../src/lib/money";
 
 /* ────────────────────────────────────────────────────────────────────────────
    A very small assertion kit
@@ -744,115 +742,6 @@ function supportingPieces(): void {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
-   8. The 24 hour cancellation rule
-   ──────────────────────────────────────────────────────────────────────────── */
-
-function cancellationPolicy(): void {
-  section("8. The 24 hour cancellation rule");
-
-  const now = new Date("2026-07-01T12:00:00Z");
-  const hoursOut = (hours: number) => new Date(now.getTime() + hours * 3_600_000);
-
-  const evaluate = (over: Partial<Parameters<typeof evaluateBookingChange>[0]>) =>
-    evaluateBookingChange({
-      now,
-      startsAt: hoursOut(48),
-      actor: "student",
-      intent: "cancel",
-      status: "confirmed",
-      amountMinor: 12_347,
-      feeWaived: false,
-      ...over,
-    });
-
-  equal("the free window is 24 hours", FREE_WINDOW_HOURS, 24);
-  /* The policy splits a forfeit through money.ts rather than repeating the
-     percentage, so this pins the one definition both of them use. */
-  equal("the platform commission is the locked 20 per cent", COMMISSION_PERCENT, 20);
-  equal("hoursUntil is fractional", hoursUntil(now, hoursOut(1.5)), 1.5);
-  equal("and negative once the lesson has started", hoursUntil(now, hoursOut(-2)), -2);
-
-  const notConfirmed = evaluate({ status: "cancelled" });
-  equal("an unconfirmed booking cannot be cancelled", notConfirmed.allowed, false);
-  equal("with the right reason", notConfirmed.reason, "not_cancellable");
-
-  const teacher = evaluate({ actor: "teacher", startsAt: hoursOut(-1) });
-  equal("a teacher no-show is allowed after the start", teacher.allowed, true);
-  equal("with a full refund", teacher.refundMinor, 12_347);
-  equal("and the provider reason", teacher.reason, "provider_cancelled");
-  equal("nothing is forfeited", teacher.forfeitMinor, 0);
-
-  const admin = evaluate({ actor: "admin", startsAt: hoursOut(2), status: "confirmed" });
-  equal("an admin can always let it through", admin.allowed, true);
-  equal("with a full refund", admin.refundMinor, 12_347);
-
-  const started = evaluate({ startsAt: hoursOut(-0.5) });
-  equal("a student cannot cancel a lesson that has begun", started.allowed, false);
-  equal("with the right reason", started.reason, "already_started");
-  equal("and waiving would not change it", started.waivable, false);
-
-  const free = evaluate({ startsAt: hoursOut(24) });
-  equal("exactly 24 hours out is still free", free.allowed, true);
-  equal("with a full refund", free.refundMinor, 12_347);
-  equal("and the free window reason", free.reason, "free_window");
-  equal("the free window is reported", free.withinFreeWindow, true);
-
-  const freeMove = evaluate({ startsAt: hoursOut(24), intent: "reschedule" });
-  equal("and a reschedule is free too", freeMove.allowed, true);
-  equal("with the free window reason", freeMove.reason, "free_window");
-
-  const late = evaluate({ startsAt: hoursOut(23.99) });
-  equal("a minute inside the window forfeits", late.allowed, true);
-  equal("nothing comes back", late.refundMinor, 0);
-  equal("the whole payment is kept", late.forfeitMinor, 12_347);
-  equal("the platform keeps 20 per cent of it", late.forfeitCommissionMinor, 2_469);
-  equal("and the teacher keeps the rest, by subtraction", late.forfeitTeacherNetMinor, 9_878);
-  equal("the teacher can still waive it", late.waivable, true);
-  equal("with the late reason", late.reason, "late_forfeit");
-  check(
-    "gross splits exactly, with no cent left over",
-    late.forfeitCommissionMinor + late.forfeitTeacherNetMinor === late.forfeitMinor,
-  );
-  check("and refund plus forfeit is the whole amount", late.refundMinor + late.forfeitMinor === 12_347);
-
-  const waived = evaluate({ startsAt: hoursOut(23.99), feeWaived: true });
-  equal("a waived fee refunds in full", waived.refundMinor, 12_347);
-  equal("with the waived reason", waived.reason, "late_waived");
-  equal("and nothing is kept", waived.forfeitMinor, 0);
-
-  const lateMove = evaluate({ startsAt: hoursOut(23.99), intent: "reschedule" });
-  equal("a late reschedule is refused outright", lateMove.allowed, false);
-  equal("rather than silently forfeiting", lateMove.refundMinor, 0);
-  equal("with the late reason", lateMove.reason, "late_forfeit");
-  equal("and a waiver is still on the table", lateMove.waivable, true);
-
-  const waivedMove = evaluate({ startsAt: hoursOut(23.99), intent: "reschedule", feeWaived: true });
-  equal("once waived, a late reschedule goes through", waivedMove.allowed, true);
-
-  const pinned = evaluate({ startsAt: hoursOut(3), freeWindowHours: 2 });
-  equal("the free window can be pinned for a test", pinned.reason, "free_window");
-
-  const zero = evaluate({ startsAt: hoursOut(1), amountMinor: 0 });
-  equal("a free lesson forfeits nothing", zero.forfeitMinor, 0);
-  equal("and refunds nothing", zero.refundMinor, 0);
-
-  /* Design rule: no em dashes anywhere a reader can see. */
-  const messages = [
-    notConfirmed,
-    teacher,
-    admin,
-    started,
-    free,
-    freeMove,
-    late,
-    waived,
-    lateMove,
-  ].map((outcome) => outcome.message);
-  equal("no em dash reaches a reader", messages.filter((message) => message.includes("—")), []);
-  check("every outcome says something", messages.every((message) => message.trim().length > 20));
-}
-
-/* ────────────────────────────────────────────────────────────────────────────
    9. The booking reference
 
    server-only, so it is imported dynamically. `npm run check:slots` passes
@@ -907,7 +796,6 @@ async function main(): Promise<void> {
   noticeAndHorizon();
   horizonPadding();
   supportingPieces();
-  cancellationPolicy();
   await bookingReferences();
 
   console.log("");

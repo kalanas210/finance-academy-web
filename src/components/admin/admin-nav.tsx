@@ -9,10 +9,10 @@ import {
   Landmark,
   LayoutDashboard,
   MessagesSquare,
+  Settings,
   ShieldCheck,
   SlidersHorizontal,
   Users,
-  Video,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -28,14 +28,10 @@ import { cn } from "@/lib/utils";
 const LINKS = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/teachers", label: "Applications", icon: ShieldCheck },
-  /* Lessons rather than Sessions in the label: Better Auth owns a table called
-     `session`, and an admin reading "Sessions" beside a user list would
-     reasonably expect sign-ins, not video calls. The route keeps the schema's
-     own word; the label uses the reader's. */
-  { href: "/admin/sessions", label: "Lessons", icon: Video },
   /* Payouts sits with the other teacher-facing operational screens, right
-     after the lessons those payouts are earned from and before accounts
-     moves into safety territory. */
+     before accounts moves into safety territory. Whereby-era "Lessons"
+     (`/admin/sessions`) was removed here in S12; scheduled sessions now live
+     on `/admin/orders`, already linked below. */
   { href: "/admin/payouts", label: "Payouts", icon: Banknote },
   /* The other money-adjacent operational screen, right beside payouts. */
   { href: "/admin/payments/transfers", label: "Bank transfers", icon: Landmark },
@@ -51,6 +47,10 @@ const LINKS = [
      "beside the related operational screen" convention Bank transfers set
      in S10. */
   { href: "/admin/orders", label: "Orders", icon: CalendarClock },
+  /* S12: the one integration setting this build has. Last, matching the
+     "newest entries append" convention every session since S10 has followed
+     rather than reordering what is already there. */
+  { href: "/admin/settings/google", label: "Google Calendar", icon: Settings },
 ];
 
 export function AdminNav() {

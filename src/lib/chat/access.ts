@@ -4,7 +4,7 @@ import { and, desc, eq, ne, sql } from "drizzle-orm";
 
 import type { AuthUser } from "@/lib/auth";
 import { getDb, requireDb, type DbOrTx } from "@/lib/db";
-import { bookings, conversations, customRequests, teacherProfiles } from "@/lib/db/schema";
+import { conversations, orders, orderSessions, teacherProfiles } from "@/lib/db/schema";
 import { canBook, isRestricted, isSuspended } from "@/lib/session";
 import { isUuid } from "@/lib/teacher-queries";
 
@@ -16,20 +16,35 @@ import { isUuid } from "@/lib/teacher-queries";
  *
  * ── Rule one: a conversation needs a reason to exist ─────────────────────────
  *
- * A thread may exist only when a booking already links this student and this
- * teacher, or when the student themselves sent that teacher a custom request.
- * There are no cold messages to a child, and that is not a policy this file
- * merely believes: `ensureConversation` derives the link itself, from the
- * database, using the student id off the SESSION and the teacher profile id off
- * the route. It never accepts a booking id from a form, because a form field is
- * a suggestion from a browser and this one would be a suggestion about which
- * child an adult is allowed to write to.
+ * A thread may exist only when this student has an `order_sessions` row
+ * assigned to this teacher. There are no cold messages to a child, and that is
+ * not a policy this file merely believes: `ensureConversation` derives the link
+ * itself, from the database, using the student id off the SESSION and the
+ * teacher profile id off the route. It never accepts an order or session id
+ * from a form, because a form field is a suggestion from a browser and this one
+ * would be a suggestion about which child an adult is allowed to write to.
+ *
+ * **S12 note, since this rule changed here rather than in `BUILD-PLAYBOOK-V2.md`'s
+ * own plan:** the pre-pivot rule ("a booking, or a custom request") is retired
+ * along with `bookings`/`custom_requests` themselves, which this session drops.
+ * S11 already added `conversations.orderId`/`orderSessionId`, inert and
+ * explicitly flagged as a later session's job to wire up ("who initiates - see
+ * BUILD-PLAYBOOK-V2.md S11 contract, Build A non-goals"). With nowhere left to
+ * defer to, this session wires the read side the same way `bookings` used to:
+ * an assigned, non-cancelled `order_sessions` row is now the one relationship
+ * that justifies a thread, exactly as an unfulfilled booking used to be one and
+ * a cancelled one was not. The harder half of that S11-flagged question - WHO
+ * may call `ensureConversation` with this new source, i.e. whether a teacher or
+ * an admin should also be able to open one - is left exactly as undecided as
+ * S11 left it: this session only re-points the existing student-initiated path
+ * (`openConversationAction`) at the new table, it does not add a second one.
  *
  * The shape of the function is what enforces the direction. `ensureConversation`
  * takes the student from `input.user`, so a teacher calling it would be opening
- * a thread with themselves cast as the student, which finds no booking and no
- * request and is refused. A teacher therefore has no way to reach a student who
- * has not first booked or asked. Teachers reply in threads that already exist.
+ * a thread with themselves cast as the student, which finds no assigned session
+ * and is refused. A teacher therefore has no way to reach a student who has not
+ * first been assigned a lesson with them. Teachers reply in threads that
+ * already exist.
  *
  * An admin cannot open one either. `participationFor` hands an admin the role
  * `"admin"` on any conversation, which is read-only everywhere it is used.
@@ -85,7 +100,7 @@ export const CHAT_REFUSAL_COPY = {
   unknownConsent:
     "Your consent details are not recorded, so messaging stays switched off. Please get in touch and we will sort it out with you.",
   noRelationship:
-    "You can message a teacher once you have booked a lesson with them, or after you have sent them a request for a custom plan.",
+    "You can message a teacher once an admin has assigned you a lesson with them.",
 } as const;
 
 /** Reader-facing sentence for a database that is absent or unreachable. */
@@ -152,14 +167,14 @@ export type ConversationParticipation = {
    */
   teacherStatus: string;
   role: ChatViewerRole;
-  /* Read-side: reflects what the source column can hold, including S11's
-     "order" value (added inert, no writer yet - see BUILD-PLAYBOOK-V2.md
-     S11 contract, Build A non-goals). Write-side types below stay
-     "booking" | "custom_request" on purpose: nothing may write "order" this
-     session. */
+  /* Read-side: reflects what the source column can hold. "booking" and
+     "custom_request" are historical values only, still legitimately carried
+     by a thread opened before S12 - nothing writes either any more, since
+     `bookings`/`custom_requests` are dropped this session. "order" is the
+     one value `ensureConversation` can produce from here on. */
   source: "booking" | "custom_request" | "order";
-  bookingId: string | null;
-  customRequestId: string | null;
+  orderId: string | null;
+  orderSessionId: string | null;
 };
 
 /**
@@ -221,8 +236,8 @@ export async function participationFor(
       teacherUserId: teacherProfiles.userId,
       teacherStatus: teacherProfiles.status,
       source: conversations.source,
-      bookingId: conversations.bookingId,
-      customRequestId: conversations.customRequestId,
+      orderId: conversations.orderId,
+      orderSessionId: conversations.orderSessionId,
     })
     .from(conversations)
     .innerJoin(teacherProfiles, eq(teacherProfiles.id, conversations.teacherProfileId))
@@ -250,8 +265,8 @@ export async function participationFor(
     teacherStatus: row.teacherStatus,
     role,
     source: row.source,
-    bookingId: row.bookingId,
-    customRequestId: row.customRequestId,
+    orderId: row.orderId,
+    orderSessionId: row.orderSessionId,
   };
 }
 
@@ -262,9 +277,7 @@ export async function participationFor(
 export type EnsureConversationInput = {
   user: Pick<AuthUser, "id" | "status" | "consentStatus">;
   teacherProfileId: string;
-  source: "booking" | "custom_request";
-  /** Required when source is "custom_request". Ignored otherwise. */
-  customRequestId?: string | null;
+  source: "order";
   db?: DbOrTx;
 };
 
@@ -275,33 +288,37 @@ export type EnsureConversationResult =
 /**
  * The student's link to this teacher, derived rather than accepted.
  *
- * A booking of any status except `cancelled` counts. A student whose lesson was
- * refunded or whose teacher moved it still has a real relationship with that
+ * An `order_sessions` row of any status except `cancelled` counts, joined
+ * through `orders` for the student id (an `order_sessions` row carries only a
+ * `teacherProfileId`, never a student one directly). A student whose lesson
+ * was later cancelled by an admin still has a real relationship with that
  * teacher and every reason to be able to write to them about it; only a
- * cancellation with nothing left behind it is not a reason to open a thread.
+ * cancellation with nothing left behind it is not a reason to open a thread -
+ * the exact rule `bookings`' own status check used to apply.
  *
- * The most recent one wins, so the thread points at the booking a student is
+ * The most recent one wins, so the thread points at the session a student is
  * most likely to be asking about.
  */
-async function newestBookingLink(
+async function newestOrderSessionLink(
   db: DbOrTx,
   studentId: string,
   teacherProfileId: string,
-): Promise<string | null> {
+): Promise<{ orderId: string; orderSessionId: string } | null> {
   const [row] = await db
-    .select({ id: bookings.id })
-    .from(bookings)
+    .select({ orderId: orderSessions.orderId, orderSessionId: orderSessions.id })
+    .from(orderSessions)
+    .innerJoin(orders, eq(orders.id, orderSessions.orderId))
     .where(
       and(
-        eq(bookings.studentId, studentId),
-        eq(bookings.teacherProfileId, teacherProfileId),
-        ne(bookings.status, "cancelled"),
+        eq(orders.studentId, studentId),
+        eq(orderSessions.teacherProfileId, teacherProfileId),
+        ne(orderSessions.status, "cancelled"),
       ),
     )
-    .orderBy(desc(bookings.startsAt))
+    .orderBy(desc(orderSessions.startsAt))
     .limit(1);
 
-  return row?.id ?? null;
+  return row ?? null;
 }
 
 /**
@@ -309,23 +326,25 @@ async function newestBookingLink(
  * one that already exists.
  *
  * THE ONLY CODE IN THE REPO THAT INSERTS INTO `conversations`. Every path that
- * could open a thread calls this: the "message your teacher" control on a
- * booking, and the custom-plan request form. Nothing else writes that table and
- * nothing else re-derives the rule, for the same reason `fulfilPayment` is the
- * only writer of a booking and `ensureLessonRoom` the only creator of a room.
- * A second copy of a safety rule is a second chance to get it wrong.
+ * could open a thread calls this: since S12, that is only the "message your
+ * teacher" control on an assigned order session (`openConversationAction`).
+ * Nothing else writes that table and nothing else re-derives the rule, for the
+ * same reason `fulfilPayment` used to be the only writer of a booking and
+ * `ensureLessonRoom` the only creator of a room. A second copy of a safety rule
+ * is a second chance to get it wrong.
  *
  * Order matters, and it is: consent, then relationship, then the row.
  *
  * ── One thread per pair ──────────────────────────────────────────────────────
  *
- * Whatever brought it into being, a student and a teacher have at most one
- * conversation. A student who books, then later asks for a custom plan, should
- * not find their history split across two threads with the same person. So an
- * existing row is returned with `created: false`, and only the ids that are
- * still null are filled in: `source` is never downgraded and an id that is
- * already set is never overwritten, because the first reason a thread existed
- * stays true after a second one arrives.
+ * A student and a teacher have at most one conversation. So an existing row is
+ * returned with `created: false`, and only the ids that are still null are
+ * filled in: an id that is already set is never overwritten, because the first
+ * reason a thread existed stays true after a second one arrives (a student
+ * assigned a second, later session with the same teacher should not find their
+ * history split across two threads with that person). A pre-S12 thread whose
+ * `source` is the historical `"booking"` or `"custom_request"` is left exactly
+ * as it is: `source` itself is never rewritten, on an existing row, by design.
  *
  * ── The race ─────────────────────────────────────────────────────────────────
  *
@@ -354,48 +373,12 @@ export async function ensureConversation(
   if (!db) return { ok: false, refusal: databaseRefusal() };
 
   /* 2. The relationship, derived here rather than named by the caller. */
-  let bookingId: string | null = null;
-  let customRequestId: string | null = null;
-
-  if (input.source === "custom_request") {
-    if (!input.customRequestId || !isUuid(input.customRequestId)) {
-      return {
-        ok: false,
-        refusal: chatRefusal("no_relationship", CHAT_REFUSAL_COPY.noRelationship, 403),
-      };
-    }
-
-    /* Both halves are re-checked against the session's own student id. A
-       request id is a uuid somebody could have got from anywhere, and the row
-       it names has to be this student's request to this teacher or it is not a
-       reason for this thread to exist. */
-    const [request] = await db
-      .select({ id: customRequests.id })
-      .from(customRequests)
-      .where(
-        and(
-          eq(customRequests.id, input.customRequestId),
-          eq(customRequests.studentId, input.user.id),
-          eq(customRequests.teacherProfileId, input.teacherProfileId),
-        ),
-      )
-      .limit(1);
-
-    if (!request) {
-      return {
-        ok: false,
-        refusal: chatRefusal("no_relationship", CHAT_REFUSAL_COPY.noRelationship, 403),
-      };
-    }
-    customRequestId = request.id;
-  } else {
-    bookingId = await newestBookingLink(db, input.user.id, input.teacherProfileId);
-    if (!bookingId) {
-      return {
-        ok: false,
-        refusal: chatRefusal("no_relationship", CHAT_REFUSAL_COPY.noRelationship, 403),
-      };
-    }
+  const link = await newestOrderSessionLink(db, input.user.id, input.teacherProfileId);
+  if (!link) {
+    return {
+      ok: false,
+      refusal: chatRefusal("no_relationship", CHAT_REFUSAL_COPY.noRelationship, 403),
+    };
   }
 
   /* 3. The row. `requireDb()` when the caller passed no handle, because the
@@ -406,9 +389,8 @@ export async function ensureConversation(
     return upsertConversation(input.db, {
       studentId: input.user.id,
       teacherProfileId: input.teacherProfileId,
-      source: input.source,
-      bookingId,
-      customRequestId,
+      orderId: link.orderId,
+      orderSessionId: link.orderSessionId,
     });
   }
 
@@ -422,9 +404,8 @@ export async function ensureConversation(
     return upsertConversation(tx, {
       studentId: input.user.id,
       teacherProfileId: input.teacherProfileId,
-      source: input.source,
-      bookingId,
-      customRequestId,
+      orderId: link.orderId,
+      orderSessionId: link.orderSessionId,
     });
   });
 }
@@ -442,16 +423,15 @@ async function upsertConversation(
   values: {
     studentId: string;
     teacherProfileId: string;
-    source: "booking" | "custom_request";
-    bookingId: string | null;
-    customRequestId: string | null;
+    orderId: string;
+    orderSessionId: string;
   },
 ): Promise<EnsureConversationResult> {
   const [existing] = await db
     .select({
       id: conversations.id,
-      bookingId: conversations.bookingId,
-      customRequestId: conversations.customRequestId,
+      orderId: conversations.orderId,
+      orderSessionId: conversations.orderSessionId,
     })
     .from(conversations)
     .where(
@@ -463,16 +443,15 @@ async function upsertConversation(
     .limit(1);
 
   if (existing) {
-    /* Fill in only what is still missing. A thread that started as a booking
-       and later carries a custom request should point at both, and the id that
-       was there first is the one that stays: overwriting it would rewrite the
-       reason the thread was allowed to exist in the first place. `source` is
-       left alone entirely for the same reason. */
-    const patch: { bookingId?: string; customRequestId?: string } = {};
-    if (!existing.bookingId && values.bookingId) patch.bookingId = values.bookingId;
-    if (!existing.customRequestId && values.customRequestId) {
-      patch.customRequestId = values.customRequestId;
-    }
+    /* Fill in only what is still missing. A pre-S12 thread whose `source` is
+       the historical "booking"/"custom_request" now also gets an order/
+       session link the first time this pair is assigned one, and the id that
+       was there first (from an earlier assignment) is the one that stays:
+       overwriting it would rewrite which session justified the thread first.
+       `source` itself is never rewritten here, for the same reason. */
+    const patch: { orderId?: string; orderSessionId?: string } = {};
+    if (!existing.orderId) patch.orderId = values.orderId;
+    if (!existing.orderSessionId) patch.orderSessionId = values.orderSessionId;
 
     if (Object.keys(patch).length > 0) {
       await db.update(conversations).set(patch).where(eq(conversations.id, existing.id));
@@ -486,9 +465,9 @@ async function upsertConversation(
     .values({
       studentId: values.studentId,
       teacherProfileId: values.teacherProfileId,
-      source: values.source,
-      bookingId: values.bookingId,
-      customRequestId: values.customRequestId,
+      source: "order",
+      orderId: values.orderId,
+      orderSessionId: values.orderSessionId,
     })
     .returning({ id: conversations.id });
 

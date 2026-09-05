@@ -11,8 +11,8 @@ import {
 } from "lucide-react";
 import { Empty, Panel, Pill } from "@/components/ui/panel";
 import { Reveal } from "@/components/ui/reveal";
+import { upcomingOrderSessionsCount } from "@/lib/admin-scheduling-queries";
 import { reportCounts } from "@/lib/chat/admin-queries";
-import { upcomingSessionsCount } from "@/lib/lessons/admin-queries";
 import { formatMinor, payoutDashboardCounts, revenueByCurrency } from "@/lib/payouts";
 import { requireAdmin } from "@/lib/session";
 import { adminCounts, expiringDocuments } from "@/lib/teacher-queries";
@@ -44,7 +44,7 @@ export default async function AdminDashboardPage() {
     adminCounts(),
     expiringDocuments(90),
     reportCounts(),
-    upcomingSessionsCount(),
+    upcomingOrderSessionsCount(),
     payoutDashboardCounts(),
     revenueByCurrency(),
   ]);
@@ -111,11 +111,11 @@ export default async function AdminDashboardPage() {
           : "Messages, lessons and profiles somebody has complained about.",
     },
     {
-      href: "/admin/sessions?status=upcoming",
+      href: "/admin/orders",
       icon: CalendarCheck,
       value: upcomingSessions,
       label: "Upcoming sessions",
-      copy: "One-to-one lessons and group occurrences still ahead of us, booked or not.",
+      copy: "Order sessions booked and starting within the next 7 days.",
     },
     {
       /* The most actionable of the three payout counts, per the S7 brief: a

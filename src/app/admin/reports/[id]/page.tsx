@@ -210,27 +210,13 @@ export default async function AdminReportDetailPage({
             ) : null}
 
             {report.targetType === "lesson" ? (
-              report.lesson ? (
-                <Rows>
-                  <Row label="Lesson" value={report.lesson.gigTitle ?? "Lesson"} />
-                  <Row label="Teacher" value={report.lesson.teacherName ?? "No longer on file"} />
-                  <Row label="Started" value={formatDateTime(report.lesson.startsAt)} />
-                  <Row label="Ended" value={formatDateTime(report.lesson.endsAt)} />
-                  <Row
-                    label="Recording"
-                    value={
-                      <Link
-                        href={`/admin/sessions/${report.lesson.id}`}
-                        className="font-semibold text-brand-700 underline-offset-4 hover:underline"
-                      >
-                        Open the lesson
-                      </Link>
-                    }
-                  />
-                </Rows>
-              ) : (
-                <Empty>The lesson this report points at is no longer on file.</Empty>
-              )
+              /* S12: `lesson_sessions`/`gigs` are dropped along with the old
+                 gig/booking flow (and Whereby, and `/admin/sessions/[id]`
+                 before it), so a legacy "lesson" report has nothing left to
+                 show beyond the fact that it was filed. `chat/admin-queries.
+                 ts`'s `reportDetail` now always answers `lesson: null` for
+                 one. */
+              <Empty>The lesson this report points at is no longer on file.</Empty>
             ) : null}
 
             {report.targetType === "profile" || report.targetType === "gig" ? (

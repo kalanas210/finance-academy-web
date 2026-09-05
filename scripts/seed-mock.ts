@@ -29,7 +29,7 @@ import postgres from "postgres";
 import * as schema from "../src/lib/db/schema";
 import { slugify } from "../src/lib/teachers";
 
-const { gigs, teacherApplicationEvents, teacherProfiles, user } = schema;
+const { teacherApplicationEvents, teacherProfiles, user } = schema;
 
 /** Every seeded address shares this shape, which is also how they are found again. */
 const MOCK_EMAIL_DOMAIN = "lemonlearning.example";
@@ -38,22 +38,6 @@ const MOCK_EMAIL_PATTERN = `mock.%@${MOCK_EMAIL_DOMAIN}`;
 /* ────────────────────────────────────────────────────────────────────────────
    The data
    ──────────────────────────────────────────────────────────────────────────── */
-
-type SeedGig = {
-  title: string;
-  description: string;
-  subject: string;
-  curricula: string[];
-  durationMinutes: number;
-  type: "one_on_one" | "group";
-  seatCapacity?: number;
-  /* Four prices a teacher would plausibly type, never converted from each
-     other. Each sits inside the admin guardrails for its own currency. */
-  priceLkr: number;
-  priceNzd: number;
-  priceAud: number;
-  priceUsd: number;
-};
 
 type SeedTeacher = {
   name: string;
@@ -69,7 +53,6 @@ type SeedTeacher = {
   dateOfBirth: string;
   /** How many days ago the application was approved. */
   approvedDaysAgo: number;
-  gigs: SeedGig[];
 };
 
 const TEACHERS: SeedTeacher[] = [
@@ -89,48 +72,6 @@ const TEACHERS: SeedTeacher[] = [
     timezone: "Pacific/Auckland",
     dateOfBirth: "1984-03-19",
     approvedDaysAgo: 47,
-    gigs: [
-      {
-        title: "NCEA Level 3 Accounting exam preparation",
-        description:
-          "One hour on the Level 3 externals, working from real past papers. We cover company financial statements, interpretation and the decision making standard, and I mark everything you write between sessions.",
-        subject: "Accounting",
-        curricula: ["NCEA"],
-        durationMinutes: 60,
-        type: "one_on_one",
-        priceLkr: 9500,
-        priceNzd: 75,
-        priceAud: 70,
-        priceUsd: 50,
-      },
-      {
-        title: "NCEA Level 2 Economics catch-up",
-        description:
-          "For students who have fallen behind during the term. Forty five minutes, one topic at a time, starting with whichever standard is closest.",
-        subject: "Economics",
-        curricula: ["NCEA"],
-        durationMinutes: 45,
-        type: "one_on_one",
-        priceLkr: 7000,
-        priceNzd: 58,
-        priceAud: 54,
-        priceUsd: 38,
-      },
-      {
-        title: "Level 1 Commerce study group",
-        description:
-          "A small weekly group working through the Level 1 Commerce standards together. Eight seats, so there is still time for everyone to ask something.",
-        subject: "Commerce",
-        curricula: ["NCEA"],
-        durationMinutes: 90,
-        type: "group",
-        seatCapacity: 8,
-        priceLkr: 3000,
-        priceNzd: 26,
-        priceAud: 24,
-        priceUsd: 18,
-      },
-    ],
   },
   {
     name: "Hemi Tait",
@@ -148,48 +89,6 @@ const TEACHERS: SeedTeacher[] = [
     timezone: "Pacific/Auckland",
     dateOfBirth: "1987-11-02",
     approvedDaysAgo: 33,
-    gigs: [
-      {
-        title: "NCEA Level 2 Business Studies, internals and externals",
-        description:
-          "Planning and drafting for the internal standards, then exam structure for the externals. Bring the assessment schedule your teacher gave you and we will work to it.",
-        subject: "Business Studies",
-        curricula: ["NCEA"],
-        durationMinutes: 60,
-        type: "one_on_one",
-        priceLkr: 8000,
-        priceNzd: 68,
-        priceAud: 64,
-        priceUsd: 46,
-      },
-      {
-        title: "Cambridge IGCSE Business Studies",
-        description:
-          "Full syllabus coverage for IGCSE Business Studies, with case study practice from the last four series of papers.",
-        subject: "Business Studies",
-        curricula: ["Cambridge"],
-        durationMinutes: 60,
-        type: "one_on_one",
-        priceLkr: 8500,
-        priceNzd: 70,
-        priceAud: 66,
-        priceUsd: 48,
-      },
-      {
-        title: "Level 1 Commerce exam clinic",
-        description:
-          "A group session in the fortnight before the externals. We do a paper together, then I show you where the marks were actually sitting.",
-        subject: "Commerce",
-        curricula: ["NCEA"],
-        durationMinutes: 75,
-        type: "group",
-        seatCapacity: 10,
-        priceLkr: 2500,
-        priceNzd: 24,
-        priceAud: 22,
-        priceUsd: 16,
-      },
-    ],
   },
   {
     name: "Daniel Kwok",
@@ -207,48 +106,6 @@ const TEACHERS: SeedTeacher[] = [
     timezone: "Australia/Sydney",
     dateOfBirth: "1993-06-27",
     approvedDaysAgo: 61,
-    gigs: [
-      {
-        title: "HSC Economics essay technique",
-        description:
-          "One hour on writing the twenty mark response. Thesis, structure, statistics and the economic reasoning that holds it together, practised against real questions.",
-        subject: "Economics",
-        curricula: ["HSC"],
-        durationMinutes: 60,
-        type: "one_on_one",
-        priceLkr: 11000,
-        priceNzd: 82,
-        priceAud: 80,
-        priceUsd: 55,
-      },
-      {
-        title: "HSC Business Studies case study drills",
-        description:
-          "Short, fast practice on the case studies that carry the marks, with a focus on applying the syllabus dot points rather than retelling the story.",
-        subject: "Business Studies",
-        curricula: ["HSC"],
-        durationMinutes: 60,
-        type: "one_on_one",
-        priceLkr: 10500,
-        priceNzd: 78,
-        priceAud: 75,
-        priceUsd: 52,
-      },
-      {
-        title: "Trial exam intensive, HSC Economics",
-        description:
-          "Two hours in the school holidays before trials. Twelve seats, a full paper under timed conditions, then we mark it together against the criteria.",
-        subject: "Economics",
-        curricula: ["HSC"],
-        durationMinutes: 120,
-        type: "group",
-        seatCapacity: 12,
-        priceLkr: 4500,
-        priceNzd: 38,
-        priceAud: 35,
-        priceUsd: 25,
-      },
-    ],
   },
   {
     name: "Georgia Fielder",
@@ -266,34 +123,6 @@ const TEACHERS: SeedTeacher[] = [
     timezone: "Australia/Melbourne",
     dateOfBirth: "1989-09-14",
     approvedDaysAgo: 19,
-    gigs: [
-      {
-        title: "VCE Accounting Units 3 and 4",
-        description:
-          "Weekly work through Units 3 and 4, balance day adjustments, reporting and analysis, with exam style questions set between sessions and marked before the next one.",
-        subject: "Accounting",
-        curricula: ["VCE"],
-        durationMinutes: 60,
-        type: "one_on_one",
-        priceLkr: 10000,
-        priceNzd: 80,
-        priceAud: 78,
-        priceUsd: 54,
-      },
-      {
-        title: "QCE Accounting internal assessment support",
-        description:
-          "Forty five minutes aimed squarely at the internal assessments, planning the response, checking the workings and tightening the written analysis.",
-        subject: "Accounting",
-        curricula: ["QCE"],
-        durationMinutes: 45,
-        type: "one_on_one",
-        priceLkr: 8000,
-        priceNzd: 62,
-        priceAud: 60,
-        priceUsd: 42,
-      },
-    ],
   },
   {
     name: "Nadeesha Perera",
@@ -311,48 +140,6 @@ const TEACHERS: SeedTeacher[] = [
     timezone: "Asia/Colombo",
     dateOfBirth: "1990-01-23",
     approvedDaysAgo: 74,
-    gigs: [
-      {
-        title: "A/L Accounting full syllabus revision",
-        description:
-          "A structured run through the whole A/L Accounting syllabus, one unit a week, with marked past paper questions between lessons.",
-        subject: "Accounting",
-        curricula: ["A/L"],
-        durationMinutes: 60,
-        type: "one_on_one",
-        priceLkr: 4500,
-        priceNzd: 35,
-        priceAud: 32,
-        priceUsd: 22,
-      },
-      {
-        title: "O/L Business and Accounting Studies",
-        description:
-          "For Grade 10 and 11 students. We build the double entry foundation properly first, then move on to the business content and the written answers.",
-        subject: "Business Studies",
-        curricula: ["O/L"],
-        durationMinutes: 60,
-        type: "one_on_one",
-        priceLkr: 3000,
-        priceNzd: 28,
-        priceAud: 26,
-        priceUsd: 18,
-      },
-      {
-        title: "A/L Accounting past paper class",
-        description:
-          "A weekly group class, fifteen seats, working a past paper together each session. Best taken alongside your school classes rather than instead of them.",
-        subject: "Accounting",
-        curricula: ["A/L"],
-        durationMinutes: 90,
-        type: "group",
-        seatCapacity: 15,
-        priceLkr: 1500,
-        priceNzd: 15,
-        priceAud: 14,
-        priceUsd: 10,
-      },
-    ],
   },
   {
     name: "Thivakar Sivanathan",
@@ -370,48 +157,6 @@ const TEACHERS: SeedTeacher[] = [
     timezone: "Asia/Colombo",
     dateOfBirth: "1986-07-08",
     approvedDaysAgo: 12,
-    gigs: [
-      {
-        title: "A/L Economics, theory and diagrams",
-        description:
-          "One hour a week on the A/L Economics syllabus, with real attention paid to drawing and labelling the diagrams, which is where students quietly lose marks.",
-        subject: "Economics",
-        curricula: ["A/L"],
-        durationMinutes: 60,
-        type: "one_on_one",
-        priceLkr: 4000,
-        priceNzd: 32,
-        priceAud: 30,
-        priceUsd: 20,
-      },
-      {
-        title: "Management accounting for CIMA operational level",
-        description:
-          "Ninety minutes for adult students working towards the operational papers. Costing, budgeting and variance analysis, practised to time.",
-        subject: "Management Accounting",
-        curricula: [],
-        durationMinutes: 90,
-        type: "one_on_one",
-        priceLkr: 7500,
-        priceNzd: 55,
-        priceAud: 52,
-        priceUsd: 38,
-      },
-      {
-        title: "IB Economics HL discussion group",
-        description:
-          "A small group for HL students, eight seats, built around evaluation and the internal assessment commentaries rather than content recall.",
-        subject: "Economics",
-        curricula: ["IB"],
-        durationMinutes: 75,
-        type: "group",
-        seatCapacity: 8,
-        priceLkr: 3500,
-        priceNzd: 30,
-        priceAud: 28,
-        priceUsd: 20,
-      },
-    ],
   },
 ];
 
@@ -457,8 +202,8 @@ async function main() {
           profile an admin already deleted from /admin
 
      Deleting the `user` row is enough on its own. teacher_profiles cascades
-     from user, and gigs and teacher_application_events cascade from the
-     profile, so one delete takes the whole tree with it. */
+     from user, and teacher_application_events cascades from the profile, so
+     one delete takes the whole tree with it. */
   const existing = await db
     .select({ userId: teacherProfiles.userId, id: teacherProfiles.id })
     .from(teacherProfiles)
@@ -481,9 +226,6 @@ async function main() {
   /* Belt and braces: a mock profile whose user row somehow survived both
      passes would otherwise collide on the unique slug. */
   await db.delete(teacherProfiles).where(eq(teacherProfiles.isMock, true));
-
-  let gigCount = 0;
-  let groupGigCount = 0;
 
   for (const teacher of TEACHERS) {
     const userId = betterAuthId();
@@ -537,31 +279,6 @@ async function main() {
 
     if (!profile) throw new Error(`Could not create the profile for ${teacher.name}.`);
 
-    for (const gig of teacher.gigs) {
-      await db.insert(gigs).values({
-        teacherProfileId: profile.id,
-        /* Unique per teacher, which is what the index asks for, and stable
-           across re-seeds so a bookmarked gig URL survives one. */
-        slug: slugify(gig.title),
-        title: gig.title,
-        description: gig.description,
-        subject: gig.subject,
-        curricula: gig.curricula,
-        durationMinutes: gig.durationMinutes,
-        type: gig.type,
-        seatCapacity: gig.type === "group" ? (gig.seatCapacity ?? null) : null,
-        priceLkr: gig.priceLkr,
-        priceNzd: gig.priceNzd,
-        priceAud: gig.priceAud,
-        priceUsd: gig.priceUsd,
-        status: "live",
-        isMock: true,
-      });
-
-      gigCount += 1;
-      if (gig.type === "group") groupGigCount += 1;
-    }
-
     /* The paper trail /admin renders as a timeline. Seeded teachers were not
        approved by a real admin, so actorId stays null and the note says so. */
     await db.insert(teacherApplicationEvents).values({
@@ -580,10 +297,10 @@ async function main() {
       ? `Removed ${removed} mock ${removed === 1 ? "teacher" : "teachers"} from a previous run.`
       : "No mock teachers were left over from a previous run.",
   );
+  console.log(`Seeded ${TEACHERS.length} teachers (NZ 2, AU 2, LK 2).`);
   console.log(
-    `Seeded ${TEACHERS.length} teachers (NZ 2, AU 2, LK 2) and ${gigCount} gigs, ${groupGigCount} of them group classes.`,
+    "They are approved, live and flagged as mock, so /admin can delete them. S12: no gigs are seeded any more (the gigs table is dropped) - an admin assigns each one's teachable subjects from /admin/teachers/[id] instead.",
   );
-  console.log("They are approved, live and flagged as mock, so /admin can delete them.");
   console.log(`Browse them at /teachers, for example /teachers/${TEACHERS[0]?.slug ?? ""}.`);
 }
 

@@ -65,7 +65,6 @@
  * "discord.gg/abcd" / "on Discord"             | discord
  * "add me on Skype"                            | skype
  * "I will send a zoom link" / "zoom.us/j/123"  | zoom
- * "google meet works better"                   | google_meet
  * "message me on Viber"                        | off_platform_app
  *
  * Deliberately NOT blocked
@@ -79,7 +78,14 @@
  * "pi to eight places is 3.14159265"
  * "zoom in on the diagram in figure 2"
  * "we can meet on Tuesday" / "google meeting times that suit you"
+ * "here's the meet.google.com link for our 3pm" / "see you on the Meet link"
  * "ISBN 9780140449136 is the edition I use"
+ *
+ * Google Meet is the platform's own scheduling mechanism (S12, BUILD-
+ * PLAYBOOK-V2.md section 6.4): every real lesson's Meet link comes from a
+ * Calendar invite both sides already hold, so a Meet reference in chat is
+ * ordinary scheduling chatter, not an off-platform-contact attempt, and this
+ * filter no longer treats it as one.
  */
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -104,7 +110,6 @@ export type FilterMatchLabel =
   | "discord"
   | "skype"
   | "zoom"
-  | "google_meet"
   | "off_platform_app";
 
 export type ContentFilterResult = {
@@ -335,10 +340,6 @@ const RAW_RULES: RawRule[] = [
       /\b(?:on|via|over|through|join|use|using|start|do)\s+zoom\b/i,
     ],
   },
-  {
-    label: "google_meet",
-    patterns: [/\bmeet\.google\.com\b/i, /\bgoogle\s*-?\s*meet\b/i, /\bg\s*-\s*meet\b/i],
-  },
 ];
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -415,8 +416,6 @@ export function filterMatchLabel(label: string): string {
       return "Skype";
     case "zoom":
       return "Zoom";
-    case "google_meet":
-      return "Google Meet";
     case "off_platform_app":
       return "another messaging app";
     default:

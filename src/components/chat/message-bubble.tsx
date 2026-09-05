@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { ShieldAlert } from "lucide-react";
 
-import { bookingTimeLabel } from "@/components/bookings/booking-list";
+import { bookingTimeLabel } from "@/lib/booking/timezones";
 import { Pill } from "@/components/ui/panel";
 import type { ChatViewerRole } from "@/lib/chat/access";
 import type { ThreadMessage } from "@/lib/chat/queries";

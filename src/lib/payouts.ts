@@ -7,7 +7,6 @@ import { and, desc, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } fr
 import { audit } from "@/lib/audit";
 import { getDb, requireDb, type DbOrTx } from "@/lib/db";
 import {
-  bookings,
   ledgerEntries,
   orderSessions,
   payments,
@@ -31,23 +30,24 @@ import type { Currency } from "@/lib/regions";
  *
  * Two decisions worth reading before touching this file.
  *
- * First: batch eligibility is computed from `coalesce(bookings.starts_at,
- * order_sessions.starts_at)`, never from `ledger_entries.available_at`. The
- * column exists and `fulfilPayment` already stamps it, but it is frozen at
+ * First: batch eligibility is computed from `order_sessions.starts_at`, never
+ * from `ledger_entries.available_at`. The column exists and used to be stamped
+ * by `fulfilPayment` (retired in S12 along with `bookings`/`gigs`), frozen at
  * booking-creation time from a constant that has been 24 hours since S4 and
  * only becomes the 7 days this file needs once somebody bumps it, and bumping
  * it does not retroactively fix a row already sitting in the database. A
- * refund's compensating `ledger_entries` row (`src/lib/booking-actions.ts`,
- * and S11's `compensateCancelledOrderSession`) does not stamp `available_at`
- * at all, so trusting the column would silently drop every refund row from a
- * batch's arithmetic. Recomputing the cutoff from whichever of the two a row
- * can be joined back to is correct regardless of what that constant is set to
- * and regardless of when the row was written. **S11 note:** an
- * order-session-sourced row has `booking_id = null` by construction, so the
- * `bookings` join below is a `leftJoin`, matched by an equivalent `leftJoin`
- * onto `order_sessions` via `ledger_entries.order_session_id` - a row with
- * neither FK set has nothing to date it and is excluded rather than guessed
- * at.
+ * refund's compensating `ledger_entries` row (S11's
+ * `compensateCancelledOrderSession`, the only writer left since S12) does not
+ * stamp `available_at` at all, so trusting the column would silently drop
+ * every refund row from a batch's arithmetic. Recomputing the cutoff from
+ * `order_sessions` is correct regardless of what that constant is set to and
+ * regardless of when the row was written. **S12 note:** `bookings` itself is
+ * dropped this session; `ledger_entries.booking_id` survives only as a plain,
+ * non-referencing `uuid` (its FK constraint is dropped, the column kept for
+ * historical value on rows written before this session), so a row that still
+ * carries one has nothing left to join it against and is, like a row with
+ * neither FK set, excluded rather than guessed at - the same "excluded, not
+ * guessed at" rule S11 already applied to a row with no FK at all.
  *
  * Second: a `payout_batches` row is not one teacher's payout. It is one
  * currency's worth of a payout run, however many teachers are in it, because
@@ -216,7 +216,6 @@ export type TeacherLedgerRow = {
   currency: Currency;
   note: string | null;
   createdAt: Date;
-  bookingReference: string | null;
   startsAt: Date | null;
   payoutBatchId: string | null;
   /** The payment this row rode in on, when there is one to point at. */
@@ -233,7 +232,7 @@ export type TeacherLedgerRow = {
  * Every row this teacher has, including `refund` rows and including rows a
  * batch has already paid: `payoutBatchId` tells the reader which, and hiding a
  * refund would make a running total that does not reconcile with what the
- * booking pages themselves say happened.
+ * order pages themselves say happened.
  */
 export async function ledgerRowsForTeacher(
   teacherProfileId: string,
@@ -252,17 +251,15 @@ export async function ledgerRowsForTeacher(
       currency: ledgerEntries.currency,
       note: ledgerEntries.note,
       createdAt: ledgerEntries.createdAt,
-      /* S11: an order-session-sourced row has no `bookings` row at all, so
-         its reference/date come from `order_sessions` instead - the same
-         `coalesce` shape `eligibleLedgerRows` below uses for its cutoff,
-         display-only here rather than money-correctness. */
-      bookingReference: bookings.reference,
-      startsAt: sql<Date | null>`coalesce(${bookings.startsAt}, ${orderSessions.startsAt})`,
+      /* S12: `bookings` is dropped, so every row's date now comes from
+         `order_sessions` alone (a pre-S12 booking-sourced row has nothing
+         left to join for a date and reads null here, same as a row with
+         neither FK set always did). */
+      startsAt: orderSessions.startsAt,
       payoutBatchId: ledgerEntries.payoutBatchId,
       provider: payments.provider,
     })
     .from(ledgerEntries)
-    .leftJoin(bookings, eq(bookings.id, ledgerEntries.bookingId))
     .leftJoin(orderSessions, eq(orderSessions.id, ledgerEntries.orderSessionId))
     .leftJoin(payments, eq(payments.id, ledgerEntries.paymentId))
     .where(eq(ledgerEntries.teacherProfileId, teacherProfileId))
@@ -377,19 +374,15 @@ export type EligibleLedgerRow = {
  * Four conditions, all of them load bearing:
  *   - `payout_batch_id is null`, so a row already in a batch is never picked
  *     up twice.
- *   - joined to a `bookings` row OR an `order_sessions` row (S11: an
- *     order-session-sourced ledger row has `booking_id = null` by
- *     construction, so the original `innerJoin(bookings)` here silently
- *     excluded every such row from every payout batch forever - a teacher who
- *     only ever teaches order-based lessons would never be paid, with no
- *     error anywhere. Both are now `leftJoin`s, and a row with NEITHER FK set
- *     is excluded below rather than guessed at.
- *   - `coalesce(bookings.starts_at, order_sessions.starts_at)` more than
- *     `PAYOUT_DISPUTE_WINDOW_MS` in the past. Deliberately not
- *     `ledger_entries.available_at`: that column is stamped from the
- *     24-hour dispute constant, not the 7-day payout window (see the module
- *     comment above), and that reasoning is identical for an order-session
- *     row.
+ *   - joined to an `order_sessions` row (S12: `bookings` is dropped this
+ *     session, so a pre-S12 booking-sourced ledger row - `order_session_id`
+ *     null by construction - now has nothing left to join a date from and is
+ *     excluded here, the same as a row with neither FK ever populated always
+ *     was; only an order-session-sourced row can still be eligible).
+ *   - `order_sessions.starts_at` more than `PAYOUT_DISPUTE_WINDOW_MS` in the
+ *     past. Deliberately not `ledger_entries.available_at`: that column is
+ *     stamped from the 24-hour dispute constant, not the 7-day payout window
+ *     (see the module comment above).
  *   - the payment's provider is not `simulated` or `manual`, or there is no
  *     payment row to check at all (a refund can carry a null `payment_id`
  *     when the original charge was never linked, and a row this file cannot
@@ -406,7 +399,6 @@ export async function eligibleLedgerRows(now = new Date()): Promise<EligibleLedg
   if (!db) return [];
 
   const cutoff = new Date(now.getTime() - PAYOUT_DISPUTE_WINDOW_MS);
-  const startsAt = sql<Date | null>`coalesce(${bookings.startsAt}, ${orderSessions.startsAt})`;
 
   const rows = await db
     .select({
@@ -414,17 +406,16 @@ export async function eligibleLedgerRows(now = new Date()): Promise<EligibleLedg
       teacherProfileId: ledgerEntries.teacherProfileId,
       currency: ledgerEntries.currency,
       netMinor: ledgerEntries.netMinor,
-      startsAt,
+      startsAt: orderSessions.startsAt,
     })
     .from(ledgerEntries)
-    .leftJoin(bookings, eq(bookings.id, ledgerEntries.bookingId))
     .leftJoin(orderSessions, eq(orderSessions.id, ledgerEntries.orderSessionId))
     .leftJoin(payments, eq(payments.id, ledgerEntries.paymentId))
     .where(
       and(
         isNull(ledgerEntries.payoutBatchId),
-        or(isNotNull(bookings.startsAt), isNotNull(orderSessions.startsAt)),
-        lt(startsAt, cutoff),
+        isNotNull(orderSessions.startsAt),
+        lt(orderSessions.startsAt, cutoff),
         or(isNull(payments.provider), notInArray(payments.provider, UNPAYABLE_PROVIDERS)),
       ),
     );

@@ -109,7 +109,7 @@ export function TeacherEarnings({ totals, rows, history, payoutDetails }: Props)
                 className={`hidden border-b border-line pb-3 text-[0.8rem] font-semibold text-ink-700 sm:grid sm:gap-4 ${LEDGER_COLUMNS}`}
               >
                 <span>When</span>
-                <span>Booking</span>
+                <span>Lesson</span>
                 <span>Type</span>
                 <span>Amount</span>
                 <span>Status</span>
@@ -119,16 +119,13 @@ export function TeacherEarnings({ totals, rows, history, payoutDetails }: Props)
                   <li key={row.id} className={`grid gap-1.5 py-4 sm:items-center sm:gap-4 ${LEDGER_COLUMNS}`}>
                     <span className="text-[0.85rem] text-ink-500">{formatDate(row.createdAt)}</span>
                     <span className="min-w-0 text-[0.9rem] text-ink-900">
-                      {row.bookingReference ? (
-                        <span className="block truncate font-semibold">{row.bookingReference}</span>
-                      ) : (
-                        <span className="block truncate text-ink-400">No booking on file</span>
-                      )}
                       {row.startsAt ? (
-                        <span className="mt-0.5 block truncate text-[0.8rem] text-ink-500">
+                        <span className="block truncate font-semibold">
                           Lesson {formatDate(row.startsAt)}
                         </span>
-                      ) : null}
+                      ) : (
+                        <span className="block truncate text-ink-400">No lesson on file</span>
+                      )}
                     </span>
                     <span className="text-[0.9rem] text-ink-700">{TYPE_LABEL[row.type]}</span>
                     <span className="text-[0.9rem]">

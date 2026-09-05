@@ -5,21 +5,16 @@ import { and, asc, desc, eq, inArray, or, sql, type SQL, type SQLWrapper } from 
 import type { AuthUser } from "@/lib/auth";
 import { isValidTimezone } from "@/lib/booking/timezones";
 import { participationFor, teacherTakenDown, type ChatViewerRole } from "@/lib/chat/access";
-import { splitTotal } from "@/lib/chat/offers";
 import { getDb } from "@/lib/db";
 import {
-  bookings,
   conversations,
-  customRequests,
-  gigs,
   messages,
-  offers,
+  orders,
+  orderSessions,
   reports,
   teacherProfiles,
   user as userTable,
 } from "@/lib/db/schema";
-import { formatMinor } from "@/lib/money";
-import type { Currency } from "@/lib/regions";
 import { isUuid } from "@/lib/teacher-queries";
 
 /**
@@ -76,16 +71,15 @@ export type ConversationListItem = {
   /** The teacher's public slug. Present on both lists; the student list links it. */
   teacherSlug: string;
   /* Read-side: includes S11's inert "order" value - see
-     BUILD-PLAYBOOK-V2.md S11 contract, Build A non-goals. */
+     BUILD-PLAYBOOK-V2.md S11 contract, Build A non-goals. "custom_request" is
+     now historical too (S12 slice 4): a conversation opened this way keeps the
+     value forever, but nothing can open one this way any more. */
   source: "booking" | "custom_request" | "order";
   /** ISO UTC, or null when nothing has been delivered yet. */
   lastMessageAt: string | null;
   /** First 90 characters of the newest DELIVERED message. "" when there is none. */
   lastMessagePreview: string;
   unread: number;
-  hasOpenOffer: boolean;
-  /** ISO UTC of the newest live offer's expiry, or null. */
-  openOfferExpiresAt: string | null;
 };
 
 export type ThreadMessage = {
@@ -97,39 +91,6 @@ export type ThreadMessage = {
   body: string;
   blocked: boolean;
   filterMatches: string[];
-  createdAt: string;
-};
-
-export type ThreadOffer = {
-  id: string;
-  status: "sent" | "accepted" | "declined" | "expired" | "withdrawn";
-  sessionsCount: number;
-  durationMinutes: number;
-  /** ISO UTC, chronological. */
-  proposedTimes: string[];
-  totalMinor: number;
-  currency: Currency;
-  /** formatMinor(totalMinor, currency). */
-  totalLabel: string;
-  /** formatMinor(perSession, currency), from splitTotal()[0]. */
-  perSessionLabel: string;
-  expiresAt: string | null;
-  respondedAt: string | null;
-  createdAt: string;
-  gigId: string | null;
-  gigTitle: string | null;
-};
-
-export type CustomRequestView = {
-  id: string;
-  subject: string;
-  goals: string | null;
-  preferredSchedule: string | null;
-  sessionsPerWeek: number | null;
-  budgetMinor: number | null;
-  budgetCurrency: Currency | null;
-  budgetLabel: string | null;
-  status: "open" | "offered" | "accepted" | "declined" | "expired" | "withdrawn";
   createdAt: string;
 };
 
@@ -145,8 +106,6 @@ export type ThreadView = {
   /** The zone every time in this thread is rendered in. */
   timezone: string;
   messages: ThreadMessage[];
-  offers: ThreadOffer[];
-  customRequest: CustomRequestView | null;
   unread: number;
   /** ISO UTC, read once at the top of the render. */
   serverNow: string;
@@ -216,29 +175,6 @@ const PREVIEW_SQL = sql<string | null>`(
    limit 1
 )`;
 
-/**
- * Whether a live offer is waiting, and when it lapses.
- *
- * "Live" is `sent` and not past its expiry. An offer whose `expires_at` has
- * passed but which the ten-minute sweep has not yet marked `expired` must not
- * light up a list row promising something a student can no longer accept.
- */
-const OPEN_OFFER_EXPIRES_SQL = sql<Date | null>`(
-  select max(${offers.expiresAt})
-    from ${offers}
-   where ${offers.conversationId} = ${conversations.id}
-     and ${offers.status} = 'sent'
-     and (${offers.expiresAt} is null or ${offers.expiresAt} > now())
-)`;
-
-const HAS_OPEN_OFFER_SQL = sql<boolean>`exists (
-  select 1
-    from ${offers}
-   where ${offers.conversationId} = ${conversations.id}
-     and ${offers.status} = 'sent'
-     and (${offers.expiresAt} is null or ${offers.expiresAt} > now())
-)`;
-
 /** A Date column that may be null, as an ISO string a client component can hold. */
 function iso(value: Date | null | undefined): string | null {
   return value ? new Date(value).toISOString() : null;
@@ -270,8 +206,6 @@ export async function conversationsForStudent(studentId: string): Promise<Conver
       teacherSlug: teacherProfiles.slug,
       unread: unreadCountSql(studentId, conversations.studentLastReadAt),
       preview: PREVIEW_SQL,
-      hasOpenOffer: HAS_OPEN_OFFER_SQL,
-      openOfferExpiresAt: OPEN_OFFER_EXPIRES_SQL,
     })
     .from(conversations)
     .innerJoin(teacherProfiles, eq(teacherProfiles.id, conversations.teacherProfileId))
@@ -286,8 +220,6 @@ export async function conversationsForStudent(studentId: string): Promise<Conver
     lastMessageAt: iso(row.lastMessageAt),
     lastMessagePreview: row.preview ?? "",
     unread: row.unread ?? 0,
-    hasOpenOffer: Boolean(row.hasOpenOffer),
-    openOfferExpiresAt: iso(row.openOfferExpiresAt),
   }));
 }
 
@@ -311,8 +243,6 @@ export async function conversationsForTeacher(
          a teacher's own messages into unread ones. */
       unread: unreadCountSql(teacherProfiles.userId, conversations.teacherLastReadAt),
       preview: PREVIEW_SQL,
-      hasOpenOffer: HAS_OPEN_OFFER_SQL,
-      openOfferExpiresAt: OPEN_OFFER_EXPIRES_SQL,
     })
     .from(conversations)
     .innerJoin(teacherProfiles, eq(teacherProfiles.id, conversations.teacherProfileId))
@@ -328,8 +258,6 @@ export async function conversationsForTeacher(
     lastMessageAt: iso(row.lastMessageAt),
     lastMessagePreview: row.preview ?? "",
     unread: row.unread ?? 0,
-    hasOpenOffer: Boolean(row.hasOpenOffer),
-    openOfferExpiresAt: iso(row.openOfferExpiresAt),
   }));
 }
 
@@ -370,7 +298,6 @@ export async function threadForViewer(
     .select({
       id: conversations.id,
       source: conversations.source,
-      customRequestId: conversations.customRequestId,
       studentId: conversations.studentId,
       studentName: userTable.name,
       teacherProfileId: teacherProfiles.id,
@@ -400,7 +327,7 @@ export async function threadForViewer(
     ? undefined
     : or(eq(messages.blocked, false), eq(messages.senderId, user.id));
 
-  const [messageRows, offerRows, requestRows, bookingRows] = await Promise.all([
+  const [messageRows, sessionRows] = await Promise.all([
     db
       .select({
         id: messages.id,
@@ -422,58 +349,29 @@ export async function threadForViewer(
          but fixed order. */
       .orderBy(asc(messages.createdAt), asc(messages.id)),
 
+    /* The newest order session between this pair, for its stored zone alone.
+       S12: was the newest booking's zone; `bookings` is dropped along with the
+       old gig-checkout flow, and `order_sessions` carries the same per-session
+       timezone column, joined through `orders` for the student id. */
     db
-      .select({
-        id: offers.id,
-        status: offers.status,
-        sessionsCount: offers.sessionsCount,
-        durationMinutes: offers.durationMinutes,
-        proposedTimes: offers.proposedTimes,
-        totalMinor: offers.totalMinor,
-        currency: offers.currency,
-        expiresAt: offers.expiresAt,
-        respondedAt: offers.respondedAt,
-        createdAt: offers.createdAt,
-        gigId: offers.gigId,
-        gigTitle: gigs.title,
-      })
-      .from(offers)
-      .leftJoin(gigs, eq(gigs.id, offers.gigId))
-      .where(eq(offers.conversationId, conversationId))
-      .orderBy(asc(offers.createdAt), asc(offers.id)),
-
-    head.customRequestId
-      ? db
-          .select()
-          .from(customRequests)
-          .where(eq(customRequests.id, head.customRequestId))
-          .limit(1)
-      : Promise.resolve([]),
-
-    /* The newest booking between this pair, for its stored zone alone. A
-       student's zone at the time they booked is the clock every other surface
-       already shows them, so the thread has to agree with the receipt and the
-       calendar invitation they are holding. */
-    db
-      .select({ timezone: bookings.timezone })
-      .from(bookings)
+      .select({ timezone: orderSessions.timezone })
+      .from(orderSessions)
+      .innerJoin(orders, eq(orders.id, orderSessions.orderId))
       .where(
         and(
-          eq(bookings.studentId, head.studentId),
-          eq(bookings.teacherProfileId, head.teacherProfileId),
+          eq(orders.studentId, head.studentId),
+          eq(orderSessions.teacherProfileId, head.teacherProfileId),
         ),
       )
-      .orderBy(desc(bookings.startsAt))
+      .orderBy(desc(orderSessions.startsAt))
       .limit(1),
   ]);
 
   /* A stored zone is trusted only while it is still a zone this runtime knows.
      The IANA database renames and retires entries, and an unknown identifier
      makes every Intl call on the page throw rather than render a time. */
-  const candidate = bookingRows[0]?.timezone ?? head.teacherTimezone ?? "UTC";
+  const candidate = sessionRows[0]?.timezone ?? head.teacherTimezone ?? "UTC";
   const timezone = isValidTimezone(candidate) ? candidate : "UTC";
-
-  const request = requestRows[0] ?? null;
 
   return {
     conversationId: head.id,
@@ -518,53 +416,6 @@ export async function threadForViewer(
         createdAt: new Date(row.createdAt).toISOString(),
       };
     }),
-
-    offers: offerRows.map((row) => {
-      /* The per-session figure comes from the same split the accept path uses
-         to freeze one amount per hold, not from a fresh division. Dividing
-         again here would round differently on a total that does not divide
-         evenly, and a student would read one number in the thread and pay a
-         cent more or less at checkout. */
-      const perSession = splitTotal(row.totalMinor, Math.max(1, row.sessionsCount))[0] ?? 0;
-      const currency = row.currency as Currency;
-
-      return {
-        id: row.id,
-        status: row.status,
-        sessionsCount: row.sessionsCount,
-        durationMinutes: row.durationMinutes,
-        proposedTimes: [...(row.proposedTimes ?? [])].sort(),
-        totalMinor: row.totalMinor,
-        currency,
-        totalLabel: formatMinor(row.totalMinor, currency),
-        perSessionLabel: formatMinor(perSession, currency),
-        expiresAt: iso(row.expiresAt),
-        respondedAt: iso(row.respondedAt),
-        createdAt: new Date(row.createdAt).toISOString(),
-        gigId: row.gigId,
-        gigTitle: row.gigTitle,
-      };
-    }),
-
-    customRequest: request
-      ? {
-          id: request.id,
-          subject: request.subject,
-          goals: request.goals,
-          preferredSchedule: request.preferredSchedule,
-          sessionsPerWeek: request.sessionsPerWeek,
-          budgetMinor: request.budgetMinor,
-          budgetCurrency: (request.budgetCurrency as Currency | null) ?? null,
-          /* A currency with no amount is legal and means "this student is
-             shopping in NZD", so the label exists only when both are there. */
-          budgetLabel:
-            request.budgetMinor !== null && request.budgetCurrency
-              ? formatMinor(request.budgetMinor, request.budgetCurrency as Currency)
-              : null,
-          status: request.status,
-          createdAt: new Date(request.createdAt).toISOString(),
-        }
-      : null,
 
     unread: isAdmin ? 0 : (head.unread ?? 0),
 

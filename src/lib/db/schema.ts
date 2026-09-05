@@ -103,40 +103,10 @@ export const documentReviewStatusEnum = pgEnum("document_review_status", [
   "rejected",
 ]);
 
-export const gigTypeEnum = pgEnum("gig_type", ["one_on_one", "group"]);
-export const gigStatusEnum = pgEnum("gig_status", ["draft", "live", "paused", "removed"]);
-
 export const availabilityExceptionKindEnum = pgEnum("availability_exception_kind", [
   "block",
   "override",
 ]);
-
-export const bookingStatusEnum = pgEnum("booking_status", [
-  "pending",
-  "confirmed",
-  "cancelled",
-  "completed",
-  "no_show",
-  "refunded",
-]);
-
-/* A slot reservation's life. `pending` until it expires or is paid for,
-   `consumed` once a booking exists behind it, `released` once cancelled. A row
-   in any of the first two live states means the teacher is not free then. */
-export const bookingHoldStatusEnum = pgEnum("booking_hold_status", [
-  "pending",
-  "consumed",
-  "released",
-]);
-
-export const lessonSessionStatusEnum = pgEnum("lesson_session_status", [
-  "scheduled",
-  "live",
-  "completed",
-  "cancelled",
-]);
-
-export const participantRoleEnum = pgEnum("participant_role", ["student", "teacher", "admin"]);
 
 export const paymentProviderEnum = pgEnum("payment_provider", [
   "payhere",
@@ -159,23 +129,6 @@ export const conversationSourceEnum = pgEnum("conversation_source", [
   "booking",
   "custom_request",
   "order",
-]);
-
-export const customRequestStatusEnum = pgEnum("custom_request_status", [
-  "open",
-  "offered",
-  "accepted",
-  "declined",
-  "expired",
-  "withdrawn",
-]);
-
-export const offerStatusEnum = pgEnum("offer_status", [
-  "sent",
-  "accepted",
-  "declined",
-  "expired",
-  "withdrawn",
 ]);
 
 export const ledgerEntryTypeEnum = pgEnum("ledger_entry_type", [
@@ -552,42 +505,6 @@ export const teacherDocuments = pgTable(
    a student pays is always the number the teacher typed for that currency.
    ──────────────────────────────────────────────────────────────────────────── */
 
-export const gigs = pgTable(
-  "gigs",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    teacherProfileId: uuid("teacher_profile_id")
-      .notNull()
-      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
-
-    slug: text("slug").notNull(),
-    title: text("title").notNull(),
-    description: text("description"),
-    subject: text("subject").notNull(),
-    curricula: jsonb("curricula").$type<string[]>().notNull().default([]),
-
-    durationMinutes: integer("duration_minutes").notNull().default(60),
-    type: gigTypeEnum("type").notNull().default("one_on_one"),
-    /** Group gigs only. Null on one-to-one. */
-    seatCapacity: integer("seat_capacity"),
-
-    priceLkr: price("price_lkr").notNull().default(0),
-    priceNzd: price("price_nzd").notNull().default(0),
-    priceAud: price("price_aud").notNull().default(0),
-    priceUsd: price("price_usd").notNull().default(0),
-
-    status: gigStatusEnum("status").notNull().default("draft"),
-    isMock: boolean("is_mock").notNull().default(false),
-
-    ...stamps,
-  },
-  (t) => [
-    uniqueIndex("gigs_teacher_slug_uidx").on(t.teacherProfileId, t.slug),
-    index("gigs_status_idx").on(t.status),
-    index("gigs_subject_idx").on(t.subject),
-  ],
-);
-
 /* ────────────────────────────────────────────────────────────────────────────
    Availability
 
@@ -637,294 +554,6 @@ export const availabilityExceptions = pgTable(
 );
 
 /* ────────────────────────────────────────────────────────────────────────────
-   Lessons
-
-   One lesson session, many bookings. That is already true for group gigs and
-   costs nothing for one-to-one, so the shape lands now rather than in S7.
-   ──────────────────────────────────────────────────────────────────────────── */
-
-export const lessonSessions = pgTable(
-  "lesson_sessions",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    teacherProfileId: uuid("teacher_profile_id").references(() => teacherProfiles.id, {
-      onDelete: "set null",
-    }),
-    gigId: uuid("gig_id").references(() => gigs.id, { onDelete: "set null" }),
-
-    status: lessonSessionStatusEnum("status").notNull().default("scheduled"),
-    startsAt: ts("starts_at").notNull(),
-    endsAt: ts("ends_at").notNull(),
-
-    /* Whereby Embedded. The room is created on payment success, never in the
-       browser, and the host url is the teacher's alone. */
-    wherebyMeetingId: text("whereby_meeting_id"),
-    wherebyRoomName: text("whereby_room_name"),
-    roomUrl: text("room_url"),
-    hostRoomUrl: text("host_room_url"),
-
-    recordingId: text("recording_id"),
-    recordingStatus: text("recording_status"),
-    recordingAvailableAt: ts("recording_available_at"),
-    /** Exempts this recording from the 30-day sweep. */
-    hold: boolean("hold").notNull().default(false),
-    /** When the retention job may delete the recording. */
-    deleteAfter: ts("delete_after"),
-    recordingDeletedAt: ts("recording_deleted_at"),
-
-    /** Student reminders are per booking; the teacher's is per session. */
-    teacherReminder24SentAt: ts("teacher_reminder_24_sent_at"),
-    teacherReminder1SentAt: ts("teacher_reminder_1_sent_at"),
-
-    ...stamps,
-  },
-  (t) => [
-    index("lesson_sessions_starts_at_idx").on(t.startsAt),
-    index("lesson_sessions_status_idx").on(t.status),
-  ],
-);
-
-export const lessonSessionParticipants = pgTable(
-  "lesson_session_participants",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    lessonSessionId: uuid("lesson_session_id")
-      .notNull()
-      .references(() => lessonSessions.id, { onDelete: "cascade" }),
-    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
-    role: participantRoleEnum("role").notNull(),
-
-    /* One row per join interval, so a dropped connection reads as two
-       intervals rather than overwriting the first. */
-    joinedAt: ts("joined_at"),
-    leftAt: ts("left_at"),
-    /** Whereby's own client id, used to pair a leave with its join. */
-    clientId: text("client_id"),
-    displayName: text("display_name"),
-
-    createdAt: ts("created_at").notNull().defaultNow(),
-  },
-  (t) => [
-    index("lesson_session_participants_session_idx").on(t.lessonSessionId),
-    index("lesson_session_participants_user_idx").on(t.userId),
-  ],
-);
-
-/* ────────────────────────────────────────────────────────────────────────────
-   Bookings
-
-   The student and gig references are nullable on purpose: the pre-pivot
-   booking wizard still writes guest rows with no account behind them, and it
-   keeps working until S4 replaces it.
-   ──────────────────────────────────────────────────────────────────────────── */
-
-export const bookings = pgTable(
-  "bookings",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    /** LL- prefixed, quoted by the student in support. */
-    reference: text("reference").notNull().unique(),
-
-    studentId: text("student_id").references(() => user.id, { onDelete: "set null" }),
-    gigId: uuid("gig_id").references(() => gigs.id, { onDelete: "set null" }),
-    teacherProfileId: uuid("teacher_profile_id").references(() => teacherProfiles.id, {
-      onDelete: "set null",
-    }),
-    lessonSessionId: uuid("lesson_session_id").references(() => lessonSessions.id, {
-      onDelete: "set null",
-    }),
-
-    status: bookingStatusEnum("status").notNull().default("pending"),
-    startsAt: ts("starts_at").notNull(),
-    endsAt: ts("ends_at").notNull(),
-    /** The student's zone at the time of booking, for receipts and reminders. */
-    timezone: text("timezone").notNull().default("Pacific/Auckland"),
-
-    region: regionEnum("region"),
-    currency: currencyEnum("currency"),
-    amountMinor: integer("amount_minor"),
-    commissionMinor: integer("commission_minor"),
-    /** Always 1 today. Group seats stay one row per student. */
-    seatCount: integer("seat_count").notNull().default(1),
-
-    /* Legacy single-tutor wizard fields. S4 retires the flow that writes
-       them; they stay nullable so old rows keep their detail. */
-    guestName: text("guest_name"),
-    guestEmail: text("guest_email"),
-    guestPhone: text("guest_phone"),
-    guestCountry: text("guest_country"),
-    guestSubject: text("guest_subject"),
-    guestNotes: text("guest_notes"),
-    packageId: text("package_id"),
-    packageLabel: text("package_label"),
-
-    cancelledAt: ts("cancelled_at"),
-    cancelledBy: text("cancelled_by").references(() => user.id, { onDelete: "set null" }),
-    cancellationReason: text("cancellation_reason"),
-    /** The teacher waiving the under-24-hour forfeit. */
-    feeWaived: boolean("fee_waived").notNull().default(false),
-
-    reminder24SentAt: ts("reminder_24_sent_at"),
-    reminder1SentAt: ts("reminder_1_sent_at"),
-
-    /* Bumped on every reschedule. A calendar client treats a re-sent .ics with
-       the same UID and a higher SEQUENCE as an update to the event it already
-       holds; leave it at 0 and the student's calendar collects duplicates. */
-    icsSequence: integer("ics_sequence").notNull().default(0),
-
-    ...stamps,
-  },
-  (t) => [
-    index("bookings_student_idx").on(t.studentId),
-    index("bookings_session_idx").on(t.lessonSessionId),
-    index("bookings_starts_at_idx").on(t.startsAt),
-    index("bookings_status_idx").on(t.status),
-  ],
-);
-
-/**
- * Slot reservations, and the only source of truth for "is this teacher free".
- *
- * A student picks a time before any money moves, so something has to speak for
- * that instant during the minutes they spend on a card form. Nothing did
- * before: two students could pay for the same slot and both be told yes. A row
- * here is that claim, and the unique index on (teacher_profile_id, starts_at)
- * makes the race impossible in the database rather than merely unlikely in the
- * application. Taking a slot is one INSERT ... ON CONFLICT DO UPDATE whose
- * action predicate only lets a caller take over a hold that is neither consumed
- * nor still live, so two students racing cannot both win.
- *
- * The availability engine reads its busy list from this table alone and never
- * joins `bookings`: a pending checkout blocks the slot before a booking exists,
- * and a cancelled booking frees it by moving its hold to `released`.
- *
- * The price fields are frozen here at intent time and read back by the webhook.
- * A webhook carries no session and no `ll_region` cookie, so it cannot detect a
- * region or re-derive a price; what it can do is compare what the provider says
- * it captured against what we recorded before we asked for it.
- */
-export const bookingHolds = pgTable(
-  "booking_holds",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    /** LL- prefixed. Minted once, sent to the provider as the order id, and
-        reused verbatim as bookings.reference. There is only ever one. */
-    reference: text("reference").notNull().unique(),
-
-    gigId: uuid("gig_id")
-      .notNull()
-      .references(() => gigs.id, { onDelete: "cascade" }),
-    teacherProfileId: uuid("teacher_profile_id")
-      .notNull()
-      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
-    studentId: text("student_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
-
-    /* Set only when this hold is one session of an accepted custom offer (S6).
-       Null for every ordinary single-lesson checkout.
-
-       It is what gets a payment handler from the ONE reference a provider echoes
-       back to the other N-1 sessions of the same plan. Nothing else can: an
-       accepted offer of five sessions is five holds and five references, and
-       Stripe's metadata or PayHere's order id carries exactly one of them. The
-       alternative would be putting the offer id in a provider custom field, and
-       PayHere's `md5sig` covers only merchant_id, order_id, payhere_amount,
-       payhere_currency, status_code and the secret, so such a field is unsigned
-       and attacker-controllable. Letting an unsigned value choose which bookings
-       to create would be a hole; a foreign key on our own row cannot be.
-
-       `offers` is declared further down this file; Drizzle's `.references(() =>
-       ...)` is lazy, so the forward reference is fine. */
-    offerId: uuid("offer_id").references(() => offers.id, { onDelete: "set null" }),
-
-    /* S7 groups. True for every one-to-one hold, which is what makes this
-       migration a no-op for every row already in the table: the default
-       backfills every existing hold to exactly the behaviour it already had.
-       A group SEAT hold is taken with `exclusive: false`, which lifts it out
-       of `booking_holds_slot_uidx` below and lets many students hold seats of
-       the same (teacher, instant) at once. It is never true and false for the
-       same gig at the same instant: a teacher's calendar has one occupant per
-       moment, and `one_on_one` is that occupant when it exists at all. */
-    exclusive: boolean("exclusive").notNull().default(true),
-
-    /* S7 groups. Null for every one-to-one and every offer hold, exactly like
-       `offerId` is null for an ordinary checkout. Set only on a group seat
-       hold, to the `lesson_sessions` row the teacher already created when they
-       scheduled the occurrence (see `lessonSessions`'s own comment). This is
-       what lets `fulfilPayment` attach a second, third, fourth booking to a
-       session that already exists instead of the fresh insert every call
-       makes today: the FK is read straight off the claimed hold, so fulfilment
-       never has to guess which occurrence a seat belongs to by matching
-       `(teacher_profile_id, starts_at)` and getting it wrong the one time a
-       teacher's calendar is briefly ambiguous. */
-    lessonSessionId: uuid("lesson_session_id").references(() => lessonSessions.id, {
-      onDelete: "set null",
-    }),
-
-    status: bookingHoldStatusEnum("status").notNull().default("pending"),
-    startsAt: ts("starts_at").notNull(),
-    endsAt: ts("ends_at").notNull(),
-    durationMinutes: integer("duration_minutes").notNull(),
-    /** The student's zone at the moment they picked the slot. */
-    timezone: text("timezone").notNull(),
-
-    /* Frozen at intent time. See the note above on why the webhook cannot
-       work any of this out for itself. */
-    region: regionEnum("region").notNull(),
-    currency: currencyEnum("currency").notNull(),
-    amountMinor: integer("amount_minor").notNull(),
-    commissionMinor: integer("commission_minor").notNull(),
-
-    /* Also frozen: configuration can change between taking the hold and the
-       provider reporting back, and a payment nobody can attribute to a
-       provider is a payment nobody can reconcile. */
-    provider: paymentProviderEnum("provider").notNull(),
-    /** Stripe PaymentIntent id, or the PayHere order id. Null until created. */
-    providerRef: text("provider_ref"),
-
-    expiresAt: ts("expires_at").notNull(),
-    consumedAt: ts("consumed_at"),
-    note: text("note"),
-
-    ...stamps,
-  },
-  (t) => [
-    /* The double-booking guard, S7 narrowed to the case it always meant: one
-       EXCLUSIVE occupant per (teacher, instant). Partial rather than
-       unconditional as of S7, because a Postgres partial index can only test
-       columns on its own table, which is why `exclusive` is denormalised onto
-       this row instead of joining `gigs.type` here. Every one-to-one hold
-       still gets `exclusive = true` by column default, so this index still
-       covers exactly the rows it always covered and refuses exactly the
-       inserts it always refused: this migration changes no behaviour for a
-       gig type that existed before S7. */
-    uniqueIndex("booking_holds_slot_uidx")
-      .on(t.teacherProfileId, t.startsAt)
-      .where(sql`${t.exclusive} = true`),
-    /* The group-seat guard: one seat per student per occurrence. Scoped to
-       `exclusive = false` so it never competes with the index above for the
-       same row, and keyed by student rather than by row count, so retaking an
-       expired seat hold (the same takeover the exclusive branch already does)
-       reuses this row instead of colliding with it. It does not, by itself,
-       cap an occurrence at its seat capacity: that is a COUNT under a row lock
-       inside `fulfilPayment`, not something a unique index can express, since
-       capacity is a number bigger than one. */
-    uniqueIndex("booking_holds_seat_uidx")
-      .on(t.teacherProfileId, t.startsAt, t.studentId)
-      .where(sql`${t.exclusive} = false`),
-    index("booking_holds_student_idx").on(t.studentId),
-    index("booking_holds_expires_idx").on(t.expiresAt),
-    index("booking_holds_provider_ref_idx").on(t.providerRef),
-    /* Read once per payment, to turn the lead reference into the whole plan. */
-    index("booking_holds_offer_idx").on(t.offerId),
-    /* Read once per group payment, to find the occurrence a seat belongs to. */
-    index("booking_holds_lesson_session_idx").on(t.lessonSessionId),
-  ],
-);
-
-/* ────────────────────────────────────────────────────────────────────────────
    Money
 
    `payments` is what a provider charged. `ledger_entries` is what the platform
@@ -936,7 +565,12 @@ export const payments = pgTable(
   "payments",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
+    /** S12: `bookings` is dropped. This was a real FK to `bookings.id`; it is
+        now a plain, non-referencing uuid, kept (rather than dropped outright,
+        unlike `conversations.bookingId`/`customRequestId` below) because
+        `payments` is a permanent financial ledger and the old value still has
+        historical/audit meaning even with nothing left to join it against. */
+    bookingId: uuid("booking_id"),
     /** S9's order-checkout FK. Distinct from `orderId` below, which is the
         human LL- reference text column PayHere/Stripe already send back;
         this is a real uuid FK to `orders.id`. */
@@ -976,12 +610,16 @@ export const ledgerEntries = pgTable(
   "ledger_entries",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
-    /* S11: the order-session-sourced counterpart to bookingId above. Nullable,
-       parallel FK - bookings still exists (deferred to S12, see
-       BUILD-PLAYBOOK-V2.md S11 contract's traced verdict), so a row is
-       created against exactly one of the two, never both. Declared below;
-       the arrow keeps the reference lazy so declaration order doesn't matter. */
+    /** S12: `bookings` is dropped. This was a real FK to `bookings.id`; it is
+        now a plain, non-referencing uuid, kept for the same historical/audit
+        reason `payments.bookingId` is above - `ledger_entries` is a permanent
+        financial record. A pre-S12 row still carries its old value; nothing
+        can join against it any more (see `payouts.ts`). */
+    bookingId: uuid("booking_id"),
+    /* The order-session-sourced counterpart to bookingId above (S11). Every
+       row created since S12 is created against this one, never the old
+       column. Declared below; the arrow keeps the reference lazy so
+       declaration order doesn't matter. */
     orderSessionId: uuid("order_session_id").references(() => orderSessions.id, {
       onDelete: "set null",
     }),
@@ -1039,34 +677,14 @@ export const payoutBatches = pgTable(
 );
 
 /* ────────────────────────────────────────────────────────────────────────────
-   Chat, custom offers and reports
+   Chat and reports
+
+   S12: `custom_requests` and `offers` (the custom-plan flow) are dropped
+   along with `gigs`/`bookings`. `conversations.source` keeps its "booking"
+   and "custom_request" enum values, which a pre-S12 thread still legitimately
+   carries and no code ever needs to rewrite; only the two FK columns that
+   POINTED at the now-dropped tables are removed.
    ──────────────────────────────────────────────────────────────────────────── */
-
-export const customRequests = pgTable(
-  "custom_requests",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    studentId: text("student_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    teacherProfileId: uuid("teacher_profile_id")
-      .notNull()
-      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
-
-    subject: text("subject").notNull(),
-    goals: text("goals"),
-    preferredSchedule: text("preferred_schedule"),
-    sessionsPerWeek: integer("sessions_per_week"),
-    /** Optional. Minor units in the student's active currency. */
-    budgetMinor: integer("budget_minor"),
-    budgetCurrency: currencyEnum("budget_currency"),
-
-    status: customRequestStatusEnum("status").notNull().default("open"),
-
-    ...stamps,
-  },
-  (t) => [index("custom_requests_teacher_idx").on(t.teacherProfileId)],
-);
 
 export const conversations = pgTable(
   "conversations",
@@ -1080,12 +698,11 @@ export const conversations = pgTable(
       .references(() => teacherProfiles.id, { onDelete: "cascade" }),
 
     /* A thread needs a reason to exist: a booking, a custom request, or (S11)
-       an order. There are no cold messages to a child. */
+       an order. There are no cold messages to a child. The two FK columns
+       that once pointed at what opened it (`bookingId`, `customRequestId`)
+       are dropped along with `bookings`/`custom_requests` themselves (S12);
+       `source` alone still says which kind of thread this always was. */
     source: conversationSourceEnum("source").notNull(),
-    bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
-    customRequestId: uuid("custom_request_id").references(() => customRequests.id, {
-      onDelete: "set null",
-    }),
     /* S11: added inert, populated by nobody this session - wiring an actual
        "order" conversation writer is a real, undecided product question
        (who initiates - student, teacher, or a new admin-write capability),
@@ -1135,38 +752,6 @@ export const messages = pgTable(
   (t) => [index("messages_conversation_idx").on(t.conversationId, t.createdAt)],
 );
 
-export const offers = pgTable(
-  "offers",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    conversationId: uuid("conversation_id")
-      .notNull()
-      .references(() => conversations.id, { onDelete: "cascade" }),
-    customRequestId: uuid("custom_request_id").references(() => customRequests.id, {
-      onDelete: "set null",
-    }),
-    teacherProfileId: uuid("teacher_profile_id")
-      .notNull()
-      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
-    gigId: uuid("gig_id").references(() => gigs.id, { onDelete: "set null" }),
-
-    sessionsCount: integer("sessions_count").notNull(),
-    durationMinutes: integer("duration_minutes").notNull(),
-    /** Concrete ISO instants, so accepting needs no further input. */
-    proposedTimes: jsonb("proposed_times").$type<string[]>().notNull().default([]),
-
-    totalMinor: integer("total_minor").notNull(),
-    currency: currencyEnum("currency").notNull(),
-
-    status: offerStatusEnum("status").notNull().default("sent"),
-    expiresAt: ts("expires_at"),
-    respondedAt: ts("responded_at"),
-
-    ...stamps,
-  },
-  (t) => [index("offers_conversation_idx").on(t.conversationId)],
-);
-
 export const reports = pgTable(
   "reports",
   {
@@ -1175,9 +760,14 @@ export const reports = pgTable(
 
     targetType: reportTargetEnum("target_type").notNull(),
     messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
-    lessonSessionId: uuid("lesson_session_id").references(() => lessonSessions.id, {
-      onDelete: "set null",
-    }),
+    /** S12: `lesson_sessions` is dropped. This was a real FK to
+        `lesson_sessions.id`; it is now a plain, non-referencing uuid, kept
+        (rather than dropped outright) because `reports` is a permanent
+        safeguarding record - a historical "lesson" report still names the
+        session it was about even though nothing can join against it any
+        more. See `chat/admin-queries.ts`'s `reportDetail`, which now always
+        answers `lesson: null` for one. */
+    lessonSessionId: uuid("lesson_session_id"),
     teacherProfileId: uuid("teacher_profile_id").references(() => teacherProfiles.id, {
       onDelete: "set null",
     }),
@@ -1427,22 +1017,14 @@ export type NewConsent = typeof consents.$inferInsert;
 export type TeacherProfile = typeof teacherProfiles.$inferSelect;
 export type TeacherDocument = typeof teacherDocuments.$inferSelect;
 export type TeacherApplicationEvent = typeof teacherApplicationEvents.$inferSelect;
-export type Gig = typeof gigs.$inferSelect;
-export type NewGig = typeof gigs.$inferInsert;
-export type Booking = typeof bookings.$inferSelect;
-export type NewBooking = typeof bookings.$inferInsert;
-export type BookingHold = typeof bookingHolds.$inferSelect;
-export type NewBookingHold = typeof bookingHolds.$inferInsert;
 export type AvailabilityRule = typeof availabilityRules.$inferSelect;
 export type AvailabilityException = typeof availabilityExceptions.$inferSelect;
-export type LessonSession = typeof lessonSessions.$inferSelect;
 export type Payment = typeof payments.$inferSelect;
 export type NewPayment = typeof payments.$inferInsert;
 export type LedgerEntry = typeof ledgerEntries.$inferSelect;
 export type PayoutBatch = typeof payoutBatches.$inferSelect;
 export type Conversation = typeof conversations.$inferSelect;
 export type Message = typeof messages.$inferSelect;
-export type Offer = typeof offers.$inferSelect;
 export type Report = typeof reports.$inferSelect;
 export type AuditLogEntry = typeof auditLog.$inferSelect;
 

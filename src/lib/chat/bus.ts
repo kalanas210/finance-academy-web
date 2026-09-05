@@ -19,10 +19,12 @@ import { pgListenClient } from "@/lib/db";
  * emitter cannot do that; the database already can. Every process opens its own
  * listener, every process hears every NOTIFY, and cross-worker delivery is free.
  *
- * That is the exact inverse of the cron situation next door in
- * `src/lib/jobs/scheduler.ts`, where several processes running the same job is
- * the bug and DISABLE_CRON is the answer. There is deliberately no DISABLE_ flag
- * here and no `/api/cron/` twin: several listeners is the point.
+ * That is the exact inverse of an in-process job scheduler, where several
+ * processes running the same job is the bug and DISABLE_CRON is the answer
+ * (this app no longer has one: S12 removed the last scheduled job,
+ * `src/lib/jobs/scheduler.ts`, along with custom offers). There is
+ * deliberately no DISABLE_ flag here and no `/api/cron/` twin: several
+ * listeners is the point.
  *
  * ── Why the driver is left to do the hard parts ──────────────────────────────
  *

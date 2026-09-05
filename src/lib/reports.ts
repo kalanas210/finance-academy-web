@@ -7,17 +7,9 @@ import type { ChatRefusal } from "@/lib/chat/access";
 import { participationFor } from "@/lib/chat/access";
 import { notifyRemoved } from "@/lib/chat/notify";
 import { getDb, requireDb } from "@/lib/db";
-import {
-  conversations,
-  lessonSessions,
-  messages,
-  reports,
-  teacherProfiles,
-  user as userTable,
-} from "@/lib/db/schema";
+import { conversations, messages, reports, teacherProfiles, user as userTable } from "@/lib/db/schema";
 import { sendNotificationEmail, siteUrl } from "@/lib/email";
-import { lessonForViewer } from "@/lib/lessons/queries";
-import { isUuid, profileForUser } from "@/lib/teacher-queries";
+import { isUuid } from "@/lib/teacher-queries";
 import type { AuthUser } from "@/lib/auth";
 
 /**
@@ -223,9 +215,8 @@ export type FileReportResult =
  *  - **It re-checks visibility.** A message id is a uuid in a form field, and a
  *    report queue that will fetch and display the body of any message id it is
  *    handed is a way to read other people's conversations by guessing. So a
- *    message report goes through `participationFor` and a lesson report through
- *    `lessonForViewer`, which are the same two helpers that decide whether the
- *    reporter could have read it in the first place.
+ *    message report goes through `participationFor`, the same helper that
+ *    decides whether the reporter could have read it in the first place.
  *  - **It resolves `targetUserId` itself.** Who is being reported is a fact
  *    about the target row, not a claim in the request.
  *  - **It lets a suspended account report.** Every other write in S6 runs the
@@ -264,7 +255,12 @@ export async function fileReport(input: {
      same shape and separating them would leave a gap between them. */
   let targetUserId: string | null = null;
   let messageId: string | null = null;
-  let lessonSessionId: string | null = null;
+  /* Never reassigned: the "lesson" branch below always refuses before it
+     would set this, since Whereby's removal leaves no way to construct a
+     lesson report any more. Kept as a variable, not inlined as `null` at its
+     one use below, so the insert's shape stays legible next to
+     `messageId`/`teacherProfileId`. */
+  const lessonSessionId: string | null = null;
   let teacherProfileId: string | null = null;
 
   if (input.targetType === "message") {
@@ -295,36 +291,17 @@ export async function fileReport(input: {
     messageId = row.id;
     targetUserId = row.senderId;
   } else if (input.targetType === "lesson") {
-    const id = input.lessonSessionId ?? "";
-    if (!isUuid(id)) return refuse("bad_request", "That lesson could not be found.", 400);
-
-    /* Same helper the lesson page itself uses, so a reporter can only report a
-       lesson they were in. The teacher profile is looked up because a teacher
-       reporting their own lesson is a real case: a student behaved badly. */
-    const profile = await profileForUser(input.user.id);
-    const view = await lessonForViewer(id, {
-      userId: input.user.id,
-      isAdmin: false,
-      teacherProfileId: profile?.id ?? null,
-    });
-
-    if (!view) return refuse("not_a_participant", "That lesson could not be found.", 404);
-
-    lessonSessionId = id;
-    teacherProfileId = view.teacher?.profileId ?? null;
-
-    /* The teacher is the author of a lesson, so they are who gets told. A
-       student reporting another student in a group lesson is S7's problem: a
-       one to one lesson has exactly two people in it and one of them is
-       filing. */
-    if (view.teacher) {
-      const [owner] = await db
-        .select({ userId: teacherProfiles.userId })
-        .from(teacherProfiles)
-        .where(eq(teacherProfiles.id, view.teacher.profileId))
-        .limit(1);
-      targetUserId = owner?.userId ?? null;
-    }
+    /* Whereby is gone (S12) and its only mount point, `/lessons/[id]`, is
+       deleted along with it - nothing in the codebase can construct a
+       "lesson" report any more. `lessonSessionId` is left null and
+       `targetUserId` unresolved, which the checks below refuse the same way
+       a made-up id always would have. `ReportTarget` still names "lesson"
+       (a historical report can still hold that value) and `reports.
+       lesson_session_id` still exists as a plain, non-referencing column
+       (S12 drops its FK along with `lesson_sessions` itself, keeping the
+       column for historical value) - see `chat/admin-queries.ts`'s
+       `reportDetail`, which now always answers `lesson: null` for one. */
+    return refuse("not_a_participant", "That lesson could not be found.", 404);
   } else {
     /* A profile or a gig listing. Both are public pages, so there is no
        visibility check to run: anybody who can read the page can report it. */
@@ -734,23 +711,4 @@ export async function takenDownMessageIds(messageIds: string[]): Promise<Set<str
 /** Reports still being worked, for the dashboard tile and the nav badge. */
 export function liveReportStates(): ReportState[] {
   return [...LIVE_STATES];
-}
-
-/** The lesson row a lesson report points at, for the detail page's context. */
-export async function reportedLesson(lessonSessionId: string) {
-  const db = getDb();
-  if (!db || !isUuid(lessonSessionId)) return null;
-
-  const [row] = await db
-    .select({
-      id: lessonSessions.id,
-      startsAt: lessonSessions.startsAt,
-      endsAt: lessonSessions.endsAt,
-      status: lessonSessions.status,
-    })
-    .from(lessonSessions)
-    .where(eq(lessonSessions.id, lessonSessionId))
-    .limit(1);
-
-  return row ?? null;
 }

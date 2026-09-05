@@ -41,8 +41,7 @@ export default async function TeacherMessagesPage() {
           <ConversationList
             items={conversations}
             hrefBase="/teacher/messages"
-            viewer="teacher"
-            empty="No conversations yet. A thread opens here when a student books one of your lessons, or asks you for a custom plan."
+            empty="No conversations yet. A thread opens here once an admin assigns you a lesson with a student."
           />
         </Panel>
       </Reveal>
@@ -50,9 +49,9 @@ export default async function TeacherMessagesPage() {
       <Reveal delay={0.06}>
         <Notice tone="info" icon={ShieldCheck} title="What students can and cannot do here">
           <p>
-            A student can only reach you once they have booked a lesson with you or sent you a
-            request for a custom plan. You cannot start a conversation with a student, which is
-            deliberate: most of the people on the other end of these threads are children.
+            A student can only reach you once an admin has assigned them a lesson with you. You cannot
+            start a conversation with a student, which is deliberate: most of the people on the other
+            end of these threads are children.
           </p>
           <p className="mt-3">
             Phone numbers, email addresses and links to other apps are not delivered, and our team

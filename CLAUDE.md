@@ -1506,6 +1506,139 @@ admin and the student's own order page. `bookings`/`booking_holds`/`gigs`
 row counts confirmed unchanged (6/3/18) before and after. All test data
 cleaned up after.
 
+## What S12 built, and the state of the whole pivot
+
+The closing session. Google Calendar/Meet integration, then the full removal
+of everything deferred across S8-S11: Whereby, PayHere, PayPal, custom
+offers, group classes, and the old gig-checkout scaffolding, ending in the
+actual `DROP TABLE` migration for the seven tables kept alive this entire
+pivot specifically because something still depended on them. 131 files
+changed, net -24,808 lines. Same branch, `pivot-v2-admin-booking`.
+
+- **The plan's own six-slice order was wrong in position 3, traced and
+  fixed before any code was touched.** Every file PayHere/PayPal removal was
+  told to delete (`payhere.ts`, `paypal.ts`, both types, both payment
+  components) had a live importer in `booking/checkout.ts`,
+  `group-checkout.ts`, or `offer-checkout.ts` - none of which are gone until
+  slices 4/5/6. Deleting them at position 3 would have 500'd a still-live,
+  still-real-money `GroupCheckoutFlow`/`OfferCheckoutFlow` purchase mid-
+  checkout, worse than a compile error. Resequenced to
+  `1 (Calendar) -> 2 (Whereby) -> 4 (Offers) -> 5 (Groups) -> [3 + 6 combined]`,
+  folding PayHere/PayPal's actual removal into the closing slice alongside
+  `booking/checkout.ts` and `booking-actions.ts`, its real last callers.
+- **Three FK columns pointing at dropped tables were not named anywhere in
+  BUILD-PLAYBOOK-V2.md or found by any earlier session**: `reports.
+  lessonSessionId`, `payments.bookingId`, `ledgerEntries.bookingId`. Unlike
+  `conversations.bookingId`/`customRequestId` (fully dropped, per §2.2),
+  these three are **permanent financial/safeguarding records** - the FK
+  *constraint* was dropped (via `CASCADE` in the migration) but the column
+  itself was kept as a plain, non-referencing `uuid`, preserving which
+  historical booking a payment/ledger row/report was originally about
+  without Postgres enforcing a reference to a table that no longer exists.
+- **`chat/access.ts`'s `ensureConversation` derived its entire "does a
+  relationship exist" rule from `bookings`/`custom_requests`** - the single
+  most consequential thing found this session, since leaving it would have
+  permanently broken new-conversation creation the moment those tables
+  dropped. Re-pointed at `order_sessions`: a conversation now opens against
+  the newest non-cancelled session for a (student, teacher) pair.
+- **A real regression was caught by the adversarial review, not by any
+  build slice's own report: after all six slices, nothing anywhere in the
+  UI could open a new conversation.** `MessageTeacherButton`/
+  `openConversationAction` were correctly rebuilt against the new
+  `order_sessions` rule but never mounted anywhere - their only home,
+  `account/bookings/[reference]/page.tsx`, was deleted in the same session
+  that rebuilt them. Fixed: mounted on `account/orders/[reference]/page.tsx`,
+  gated on the order's newest non-cancelled session existing (never on the
+  teacher's side - `chat/access.ts`'s own rule is that a teacher can never
+  initiate a conversation). Verified live: a real message sent from a
+  student's order page to their assigned teacher, delivered and displayed.
+- **Google Calendar/Meet** (`src/lib/calendar/google.ts`, `src/lib/crypto/
+  secrets.ts`): single-admin OAuth connection (not a service account,
+  matching client decision A), CSRF-protected via a random state cookie,
+  tokens encrypted at rest with AES-256-GCM keyed by
+  `GOOGLE_TOKEN_ENCRYPTION_KEY` (never plaintext, never falls back to
+  plaintext if the key is missing - it simply doesn't store). Wired into
+  `admin-scheduling-actions.ts` post-commit (never inside the scheduling
+  transaction, matching `ensureLessonRoom`'s own established rule): a
+  `booked` session gets a real Calendar event + Meet link when Google is
+  connected, and silently stays `google_event_id: null` when it is not -
+  verified live, scheduling a session with no Google credentials configured
+  produced no error and a null event id, exactly as designed. The admin
+  settings screen (`/admin/settings/google`) shows a plain "set these three
+  env vars" message rather than a broken button when unconfigured.
+- **The content filter's Google Meet detection was updated** per
+  BUILD-PLAYBOOK-V2.md §6.4, since Meet is now the platform's own sanctioned
+  tool rather than an evasion signal.
+- **Removed entirely, each once every other slice's own removal made it
+  safe**: Whereby (`whereby.ts`, all of `lessons/*`, `/lessons/[id]`,
+  `/admin/sessions`, both crons); PayHere and PayPal (both libs, all
+  routes/components, the `/api/status` flags); custom offers (`chat/
+  offers.ts`, `offer-fulfil.ts`, `offer-checkout.ts`, the offer composer/
+  card UI, the offer-expiry cron, the chat-file trims); group classes
+  (`group-actions.ts`, `booking/groups.ts`, `group-checkout.ts`, the
+  occurrences UI); and finally `checkout/[gigId]/page.tsx`, `booking/
+  checkout.ts`, `booking/holds.ts`, `booking-actions.ts`, `booking-
+  queries.ts`, the account/teacher bookings pages, `booking/api-types.ts`,
+  `fulfilPayment` itself, and `gig-card.tsx`. `payouts.ts` needed a real fix
+  here too: `eligibleLedgerRows`/`ledgerRowsForTeacher` joined only through
+  `bookings`, which would have silently excluded every order-sourced ledger
+  row - now joins through `order_sessions` too.
+- **The final migration** (`drizzle/0011_chubby_meltdown.sql`) drops `gigs`,
+  `bookings`, `booking_holds`, `lesson_sessions`,
+  `lesson_session_participants`, `custom_requests`, `offers`, and 8
+  associated enums, plus `conversations.bookingId`/`customRequestId`.
+  Verified directly against the live database (not taken on any report's
+  word): 24 tables remain, all seven target tables and all eight enums are
+  gone, `pg_constraint` scanned in full across all 43 remaining FKs with
+  zero referencing a dropped table, and the three plain-column FKs (above)
+  confirmed present with no constraint.
+- **Stale project documentation was found and fixed, not just code**:
+  `.env.example`, `README.md` and `INTEGRATION.md` all still described
+  Whereby/PayHere/PayPal as live and had no Google Calendar section;
+  rewritten. Three now-dead npm dependencies removed (`googleapis` - the
+  integration is hand-rolled `fetch`, not that library; `@paypal/
+  react-paypal-js`; `node-cron`). `src/lib/cron-auth.ts`, orphaned once both
+  crons that used it were deleted, was found independently and deleted too.
+  `LAUNCH.md` was deliberately left alone - it's the client's own tracked
+  "go-live pass," a separate, dedicated session, not this one's job.
+
+Independently re-verified by me, live, not just via typecheck/lint/build
+(clean: 0 errors, same 8 pre-existing warnings, full build with the exact
+expected route table - no `/checkout`, no `/lessons`, no `/admin/sessions`,
+no `/api/payhere`, no `/api/paypal`, no `/teacher/gigs`, no `/api/cron`):
+browsed the public site anonymously (home, teacher directory, a teacher
+profile - the old gig-card "Book a time" button is correctly replaced by an
+honest "an admin arranges the teacher and time" card pointing at `/courses`);
+bought a real course as a fresh student (simulated Stripe); scheduled it as
+admin through the real UI (Google Calendar fields stayed correctly null with
+no credentials configured); signed back in as the student and used the
+restored "Message [teacher]" button to open a real conversation and send a
+real message, confirmed delivered. Queried the live database directly for
+every claim above rather than trusting any builder's or reviewer's report.
+All test data cleaned up after.
+
+## The pivot (S8-S12) is DONE
+
+Every session in `BUILD-PLAYBOOK-V2.md`'s plan has landed: S8 (schema pivot,
+subjects & pricing), S9 (student booking flow, Stripe-only checkout), S10
+(bank transfer + admin approval), S11 (admin scheduling, ledger retiming,
+hours tracking), S12 (Google Calendar/Meet, final removal sweep). The
+architecture described at the top of this file (buy hours -> admin assigns
+teacher and time -> Google Meet, Stripe + bank transfer only) is now what the
+code actually does, live tested end to end, not just planned.
+
+Still on branch `pivot-v2-admin-booking`, not merged to `main`, not pushed.
+Remaining before this can replace the live site: merge/push this branch;
+real Google OAuth credentials and consent-screen verification; a real Stripe
+test charge in LKR to resolve OQ12 (Stripe's Sri-Lanka card support was
+never actually confirmed, only assumed - bank transfer is the fallback
+either way); the pre-existing stale marketing copy that still speaks to one
+tutor in places (`site.tutor`, the CTA band's "Book a discovery session");
+`LAUNCH.md`'s own go-live pass (now doubly overdue - it still describes the
+Whereby/PayHere/PayPal-era deploy); and a decision on whether any of the
+open questions OQ1-OQ11 need the client's explicit sign-off before this goes
+live, versus shipping on the stated defaults.
+
 ## Local development
 
 ```bash

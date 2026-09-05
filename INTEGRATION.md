@@ -2,15 +2,20 @@
 
 Everything on this site works with no keys at all. What changes when the keys go
 in is that things become real rather than clearly labelled stand-ins: the payment
-charges a card instead of simulating one, and the lesson opens a video room
-instead of a placeholder card that says there is no video provider configured.
+charges a card instead of simulating one, and a scheduled lesson gets a real
+Google Calendar event with a Meet link instead of just the two confirmation
+emails.
 
-Eight Parts, each self-contained: Whereby, PayHere, the files verification
-documents live in, chat and custom plans (nothing to configure), Postgres,
-Stripe, Resend, and PayPal. Read the ones you need; each one says up front
-what it needs and what happens without it. For what changes specifically when
-this goes into production, rather than how to obtain a key in the first
-place, see `LAUNCH.md`.
+**S12 note:** this document used to have Parts for Whereby and PayPal, and a
+Part 2 for PayHere. The pivot signed off 27 August 2026 (see `CLAUDE.md`)
+retired the live teacher/slot-picker checkout those three served; PayHere,
+PayPal and Whereby are gone from the codebase as of S12, and video moved from
+an embedded Whereby room to Google Calendar/Meet. What follows now covers:
+Google Calendar/Meet, the files verification documents live in, chat (nothing
+to configure), Postgres, Stripe, and Resend. Read the ones you need; each one
+says up front what it needs and what happens without it. For what changes
+specifically when this goes into production, rather than how to obtain a key
+in the first place, see `LAUNCH.md`.
 
 Check what is currently wired up at any time:
 
@@ -20,236 +25,113 @@ curl http://localhost:3000/api/status
 
 ---
 
-## Part 1 — Whereby (the lesson room, recording, attendance)
+## Part 1 — Google Calendar / Meet (the lesson video)
 
-Every lesson runs inside this site. A student or a teacher is only ever sent to
-`https://<your domain>/lessons/<id>`, and that page checks who they are, works
-out the current room, and hands the teacher the host door and the student the
-guest door. **There is no Meet link and no Zoom link anywhere**, and no Whereby
-url is ever put in an email or a calendar file: rooms are created per lesson,
-deleted when a lesson is cancelled and rebuilt when one is moved, so a provider
-url sitting in somebody's inbox would be a dead door within a week.
+An admin assigns a teacher and a time to a paid order's purchased hours from
+`/admin/orders`. Once the platform's one Google account is connected, that
+same action also creates a real Google Calendar event with a Meet link on that
+account's calendar, with the student and the teacher added as attendees, and
+that link is what both of them see on their order page and in the
+confirmation email. There is no per-lesson room on this site: the event lives
+on Google's own calendar and the Meet link comes back from Google's
+`conferenceData`.
 
-You need two values: `WHEREBY_API_KEY` and `WHEREBY_WEBHOOK_SECRET`.
+You need a Google Cloud OAuth client (a client id and secret) and an
+encryption key this app generates for you; there is no per-lesson webhook to
+register, because nothing calls back into this app - scheduling and
+cancelling are the only two writes, both made when an admin acts.
 
-### 1. Get the API key
+### 1. Create the OAuth client
 
-1. Open <https://whereby.com> and sign in to the account that will own the rooms.
-2. Go to **Embedded** in the dashboard, then **API keys**.
-3. Create a key and copy it. It is a long JWT, and it is a **server secret**: it
-   never goes in `NEXT_PUBLIC_` anything, and nothing in the browser ever sees it.
+1. Open <https://console.cloud.google.com>, in the project that should own the
+   platform's one Calendar connection (a new, dedicated project is simplest).
+2. **APIs & Services → Library**, enable the **Google Calendar API**.
+3. **APIs & Services → Credentials → Create Credentials → OAuth client ID**,
+   application type **Web application**.
+4. Under **Authorized redirect URIs**, add
+   `https://<your domain>/api/admin/google/callback` (and, for local testing,
+   `http://localhost:3000/api/admin/google/callback`).
+5. Copy the **Client ID** and **Client secret**.
 
-Cloud recording has to be enabled on the Whereby plan, or rooms are created
-without it and every finished lesson raises a "no recording" alert. If the plan
-does not include recording, say so and we will turn the alert off rather than
-letting it email every night.
+If this project has never used OAuth consent before, the consent screen needs
+a name and support email set once; internal/testing mode is fine, since only
+one admin ever connects an account here.
 
-### 2. Register the webhook
+### 2. Generate the token-encryption key
 
-Whereby tells us who joined, who left, and when a recording is ready. Without
-this, rooms still work and **nothing else does**: no attendance, no recording id,
-nothing for an admin to play.
+The stored OAuth refresh token is encrypted at rest (AES-256-GCM,
+`src/lib/crypto/secrets.ts`), keyed by a value only this deployment knows:
 
-1. Dashboard → **Webhooks** → add an endpoint.
-2. URL: `https://<your domain>/api/whereby/webhook`
-3. Subscribe it to, at minimum:
-   - `room.client.joined`
-   - `room.client.left`
-   - `recording.started`
-   - `recording.ready` (also accepted: `recording.finished`, `recording.available`)
-   - `recording.failed`
-4. Copy the **signing secret** it shows you.
-
-The endpoint verifies that signature over the raw request body and refuses
-anything that does not match, anything older than five minutes, and everything at
-all while the secret is unset. That last one answers `503`, deliberately: a
-webhook that silently accepted unsigned messages would let anyone on the internet
-write attendance rows about a child.
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
 
 ### 3. Put them in `.env.local`
 
 ```bash
-WHEREBY_API_KEY=eyJhbGciOi...
-WHEREBY_WEBHOOK_SECRET=whsec_or_whatever_they_give_you
+GOOGLE_CLIENT_ID=...apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=GOCSPX-...
+GOOGLE_TOKEN_ENCRYPTION_KEY=<the 64 hex characters from step 2>
 ```
 
 Restart the app. Environment variables are read at boot.
 
-### 4. Test it
+### 4. Connect the account
 
-1. `curl https://<your domain>/api/status` → the `whereby` block should read
-   `configured: true` and `webhookConfigured: true`. If the second is false, stop
-   and fix it; that is the state where everything looks fine and nothing is
-   recorded.
-2. Book a lesson end to end and open `/lessons/<id>` from the confirmation page.
-3. Expect: a "This lesson is recorded" notice in every state of the page, a join
-   card that only loads the video once you press it, and the teacher and the
-   student landing in the same room from the same link.
-4. After the lesson, open **Admin → Lessons**. The lesson should show the people
-   who joined and left, and a recording once Whereby has finished processing it
-   (which lags the lesson by a few minutes).
+1. Sign in as an admin and open **Admin → Google Calendar**
+   (`/admin/settings/google`).
+2. Click **Connect Google Calendar** and approve the consent screen with the
+   Google account whose calendar should host every lesson event.
+3. The settings page should now read "Connected as `<that account's email>`".
 
-**Recordings are kept for 30 days and then deleted automatically.** They stay in
-Whereby's storage; we keep no copy. An admin plays one through a short-lived link
-that is fetched at the moment they press play and never stored, and **every view
-is written to the audit log** against that admin's account. A hold flag on a
-lesson exempts its recording from the 30-day sweep, for a complaint or an
-investigation.
+### 5. Test it
 
-### 5. The three scheduled jobs
+1. `curl https://<your domain>/api/status` reports every other integration's
+   state, but not this one by design (see this file's own note on that
+   route); the honest check is the settings page itself, plus a real
+   schedule.
+2. From `/admin/orders`, assign a teacher and a time against a real paid
+   order's purchased hours.
+3. Expect: the connected Google account's calendar gains a new event at that
+   time with a Meet link, the student's and teacher's order pages show a
+   "Join the lesson" line instead of the placeholder sentence, and both
+   confirmation emails carry the same link.
+4. Cancel that session from the admin scheduler and confirm the Calendar
+   event is removed.
 
-Three jobs keep all of the above honest:
+### 6. Without a connection
 
-| Job | When | What it does |
-| --- | --- | --- |
-| Reminders | every 5 minutes | emails each student and the teacher 24 hours and 1 hour before a lesson |
-| Offer expiry | every 10 minutes | closes custom plans whose expiry date has passed, and emails the teacher |
-| Retention | 03:17 UTC nightly | marks finished lessons, deletes recordings past 30 days, alerts on a finished lesson with no recording |
-
-**They run inside the app process and need no configuration.** This deployment is
-a long-lived Node process on the VPS, not a serverless platform, so
-`src/instrumentation.ts` starts them when the server boots. Nothing to install,
-no crontab to write, and nothing to do after a deploy except restart the app.
-
-There is one situation where that stops being true: **the moment the box runs
-more than one worker.** PM2 in cluster mode, or two containers behind the proxy,
-means two schedulers both waking at the same minute. The jobs are written so that
-even then nobody gets two emails, but the right answer is to have one driver
-rather than a race that is merely survivable.
-
-The supported alternative is a system cron hitting the same work over HTTP:
-
-```bash
-# 1. a secret, once
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-
-# 2. in .env.local on every worker
-CRON_SECRET=<that value>
-DISABLE_CRON=1
-
-# 3. in the VPS crontab (crontab -e), one machine only
-*/5  * * * * curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://<your domain>/api/cron/reminders  > /dev/null
-*/10 * * * * curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://<your domain>/api/cron/offers     > /dev/null
-17 3  * * * curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://<your domain>/api/cron/retention  > /dev/null
-```
-
-`DISABLE_CRON=1` is what stops the in-process scheduler, so exactly one of the
-two arrangements is live. Without `CRON_SECRET` all three routes answer `404` to
-everybody, which is the safe default: a scheduled job is not something a browser
-should be able to set off by visiting a url.
-
-**`DISABLE_CRON` does not switch off live chat, and nothing should.** The
-Postgres listener that makes messages appear instantly is started from the same
-place as these jobs and deliberately has no off switch. Several workers each
-holding a listener is not a race, it is the thing that lets a message written by
-one worker reach a browser connected to another. See Part 4.
-
-`ADMIN_ALERT_EMAIL` is where "a finished lesson has no recording" is sent. It
-falls back to `EMAIL_FROM`. That alert is a safeguarding gap rather than a bug,
-so it should reach a person who will act on it.
-
-### 6. Without the key
-
-With `WHEREBY_API_KEY` unset, nothing breaks and nothing pretends. Bookings are
-created, emails go out with the same `/lessons/<id>` link, and the lesson page
-renders a labelled placeholder where the video would be, saying in plain words
-that no video provider is configured. No fake url is ever put in a link or a
-video frame. That is how local development runs, and it is safe to leave a
+With no `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` set, or a connection that
+has not been made yet, nothing breaks and nothing pretends: scheduling still
+writes the `order_sessions` row and still sends both confirmation emails, the
+emails just read "The lesson link will appear on your order page closer to
+the time" instead of carrying a join button, and the settings page reads "not
+connected". That is how local development runs, and it is safe to leave a
 staging deployment in that state.
-
----
-
-## Part 2 — PayHere sandbox (real checkout)
-
-### 1. Create a sandbox merchant account
-
-1. Open <https://sandbox.payhere.lk> and register. This is **separate** from a
-   live payhere.lk account, and no real money moves.
-2. Note the **Merchant ID** on the dashboard (a 6-digit number like `1221234`).
-
-### 2. Authorise the domain and get the secret
-
-1. **Settings → Domains & Credentials**
-2. *Add Domain/App* → enter the domain the checkout will run on → **Request to Allow**
-3. Once approved, the row shows a **Merchant Secret**. Copy it.
-
-> PayHere validates the checkout against the domain it was opened from, so
-> `localhost` is rejected. See step 4 for how to test locally.
-
-### 3. Put them in `.env.local`
-
-```bash
-PAYHERE_MERCHANT_ID=1221234
-PAYHERE_MERCHANT_SECRET=MzI0NDU2Nzg5MDEyMzQ1Njc4OTA...
-PAYHERE_MODE=sandbox
-```
-
-### 4. Test locally through a tunnel
-
-PayHere posts the payment confirmation server-to-server to `notify_url`, which
-must be publicly reachable. Expose the dev server:
-
-```bash
-npx cloudflared tunnel --url http://localhost:3000
-```
-
-Register the `https://xxxx.trycloudflare.com` hostname it prints as the domain in
-step 2, then open the booking page through that URL rather than through
-`localhost`.
-
-### 5. Pay with a sandbox test card
-
-PayHere's documented sandbox cards (confirm the current list at
-<https://support.payhere.lk/api-&-mobile-sdk/sandbox-testing>):
-
-| Card | Number |
-| --- | --- |
-| Visa | `4916217501611292` |
-| MasterCard | `5307732125531191` |
-
-Any future expiry date, any 3-digit CVV. If an OTP is requested, use `123456`.
-
-Expect: the PayHere window opens, the payment succeeds, the wizard advances to
-the confirmation screen, and the server console logs
-`[payhere] payment success <order id>`.
-
-### 6. Going live later
-
-Create a live account at <https://payhere.lk>, complete their business
-verification, authorise the production domain, then swap the two values and set
-`PAYHERE_MODE=live`. No code changes.
 
 ---
 
 ## Order of work
 
-Do Whereby first. It is the part that has to work in front of the client, it can
-be tested end to end on a tunnel with no money involved, and its webhook is the
-one integration where a half-finished setup looks completely fine and quietly
-records nothing. PayHere can stay in simulated mode for a demo without anything
-looking broken.
+Stripe is the part that has to work before anything else here matters, since
+nothing is scheduled against an order that was never paid for. Google
+Calendar can stay disconnected for a demo without anything looking broken:
+an admin can still assign a teacher and a time, the order page still shows
+it, there is just no Meet link on it yet.
 
 ## Before taking real money
 
-The booking is created **server side, from the payment webhook**, and nowhere
-else: `/api/stripe/webhook`, `/api/payhere/notify` and the simulated confirm all
-call one function, and the browser has no way to create a booking at all. A
-closed tab, an ad blocker or a dropped connection between the card form and the
-success page can no longer lose a paid lesson.
+An order's payment is created **server side, from the payment webhook**, and
+nowhere else: `/api/stripe/webhook` and the simulated confirm both call
+`fulfilOrderPayment`, and the browser has no way to mark an order paid on its
+own. A closed tab, an ad blocker or a dropped connection between the card
+form and the success page can no longer lose a paid order.
 
-Two things still need a human before go-live:
+One thing still needs a human before go-live:
 
-- **Set `STRIPE_WEBHOOK_SECRET` and `WHEREBY_WEBHOOK_SECRET`.** Both are the same
-  shape of trap: the api key alone charges cards and creates rooms, and without
-  the webhook secret nothing that comes back is believed. `/api/status` reports
-  each pair separately for exactly this reason.
-- **Run the refund queue after go-live.** A payment that arrived for a slot
-  somebody else had already taken is recorded rather than discarded, and nothing
-  refunds it automatically:
-  `select * from payments where status = 'paid' and booking_id is null`.
-  A custom plan can now put a *part* of one charge in that queue, when one
-  session of several lost its slot, and there is one plan case this query cannot
-  see at all. See Part 4, section 6.
+- **Set `STRIPE_WEBHOOK_SECRET`.** The secret key alone can charge a card, and
+  without the webhook secret nothing that comes back from Stripe is believed.
+  `/api/status` reports the two separately for exactly this reason.
 
 ---
 
@@ -380,7 +262,7 @@ ever gains a URL a browser can open directly, something has gone wrong.
 
 ---
 
-## Part 4 — Chat, moderation and custom plans (no keys at all)
+## Part 4 — Chat and moderation (no keys at all)
 
 The whole of this part works out of the box. **There is nothing to sign up for
 and no key to obtain.** Messaging runs on the same Postgres the rest of the app
@@ -394,20 +276,20 @@ job for a person after go-live.
 | --- | --- |
 | Messages, student side | `/account/messages` |
 | Messages, teacher side | `/teacher/messages` |
+| Message a teacher | the "Message your teacher" button on `/account/orders/[reference]`, once a session is assigned |
 | Report queue | `/admin/reports` |
 | Read every conversation | `/admin/conversations` |
-| Request a custom plan | any public teacher profile |
-| Pay for a plan | the accept button on the plan card |
 
-A conversation can only exist when the student has **booked a lesson with that
-teacher, or sent them a request for a custom plan**. A teacher has no way to
-start one, and no search anywhere returns a student. That is the "no cold
-messages to children" rule, and it is enforced in one function on the server
+A conversation can only exist once an admin has **assigned this student a
+lesson with this teacher** (an `order_sessions` row that is not cancelled). A
+teacher has no way to start one, and no search anywhere returns a student.
+That is the "no cold messages to children" rule, and it is enforced in one
+function on the server (`ensureConversation`, `src/lib/chat/access.ts`)
 rather than by hiding a button.
 
-An account aged 13 to 15 whose parent has not approved it can browse, and cannot
-message, request a plan or accept one. It is the same check that already gates
-booking and joining a lesson.
+An account aged 13 to 15 whose parent has not approved it can browse, and
+cannot send a message. It is the same check that already gates checkout and
+joining a lesson.
 
 ### 2. Live delivery, and what "no key" actually rests on
 
@@ -449,10 +331,6 @@ tuned to under-block rather than over-block. A student writing "call me on the
 number my mum gave you" is not caught, because nothing in it is a number. The
 filter is a speed bump against the easy case, not a wall, and the report queue
 and the conversation viewer are what cover the rest.
-
-The same screening runs on a custom plan request, where it **refuses** rather
-than soft-blocks: a teacher reads that text as a brief rather than as a message,
-so silently hiding it would leave a request nobody could answer.
 
 ### 4. The report queue, and the 48 hour clock
 
@@ -497,67 +375,20 @@ retention periods, no lawful bases and no rights language. It needs replacing
 with a real policy from a lawyer before launch, and it should be replaced rather
 than extended.
 
-### 6. Custom plans and money
-
-A teacher answers a request with a plan: a number of sessions, a duration, the
-concrete date and times, a total, and an expiry. Accepting it goes through **the
-same checkout as any other lesson**, and the same webhook creates the bookings.
-
-Three things about the money are worth knowing:
-
-- **One charge, several lessons.** A five-session plan is one payment and five
-  bookings, and each booking gets its own lesson room. In Stripe it is a single
-  charge; in this platform it is five `payments` rows whose amounts add up to
-  it. Reconciling a statement means matching the Stripe payment id as a
-  **prefix**, and each row's order id names its own lesson.
-- **Currency is never converted.** A plan is priced in the currency the student
-  was browsing in when they asked, and it is frozen there. A student who has
-  since moved region is told so by name and asked to switch back or get a fresh
-  plan, rather than being quietly given an exchange rate this platform does not
-  have.
-- **The refund queue matters more now, and it does not catch everything.** If one
-  session of a plan was refused at fulfilment, the other sessions are booked and
-  that one is recorded as a payment with no lesson, so it appears in the same
-  query as every other orphaned payment:
-  `select * from payments where status = 'paid' and booking_id is null`.
-  Nothing refunds it automatically.
-
-  There is one case that query cannot show you. If a session's slot lapsed and
-  another student took it over while the payment was in flight, that hold is
-  rewritten in place: its reference and its share no longer exist, so no
-  `payments` row is ever written for it and there is nothing for the query to
-  return. The plan's other sessions are still booked, deliberately, because the
-  student paid for them and wants them. The missing one is counted as `missing`
-  on the fulfilment result, shouted about in the server log, and named in the
-  `offer.accepted` audit row. To find them:
-
-  ```sql
-  select entity_id, created_at, detail
-    from audit_log
-   where action = 'offer.accepted'
-     and (detail ->> 'missing')::int > 0
-   order by created_at desc;
-  ```
-
-  This should be rare (it needs a slow redirect past the fifteen minute hold AND
-  somebody else taking that exact slot in the gap), but it is money owed and it
-  will not surface on its own.
-
-### 7. Testing it locally
+### 6. Testing it locally
 
 No keys needed for any of this.
 
 1. `docker compose up -d`, `npm run db:migrate`, `npm run dev`.
-2. Sign in as a student, book a lesson (the simulated checkout is fine), then
-   open `/account/messages`. The conversation is there.
-3. Send a message with a phone number in it. It stays on your screen marked as
+2. Sign in as a student and buy a course (the simulated checkout is fine).
+3. As an admin, assign a teacher and a time to that order from
+   `/admin/orders`.
+4. As the student, open `/account/orders/<reference>` and use "Message your
+   teacher". The conversation opens.
+5. Send a message with a phone number in it. It stays on your screen marked as
    held back, and it never reaches the teacher's side.
-4. Open two browsers, one on each side, and send a message. It appears without a
-   refresh.
-5. From a teacher profile, use "Request a custom plan". Answer it from
-   `/teacher/messages` with a plan, then accept and confirm it as the student.
-   Check `/account/bookings`: there is one booking per session, each with its own
-   lesson page.
+6. Open two browsers, one on each side, and send a message. It appears without
+   a refresh.
 
 With no `RESEND_API_KEY`, every email in this part prints to the terminal
 instead of being sent, and reports itself as sent. That is the same keyless
@@ -568,11 +399,12 @@ behaviour as the rest of the app.
 ## Part 5 — Postgres (the database everything else sits on)
 
 Every other Part in this document assumes a database is already there. This
-one is out of order on purpose: Whereby and PayHere are the parts a client
-actually configures by hand, and Postgres is the one piece of infrastructure
-that already works the moment you run `docker compose up -d`, so it never
-needed a Part of its own until this session added a second host to compare it
-against in people's heads. It is not a sign anything was missing before.
+one is out of order on purpose: Google Calendar and Stripe are the parts a
+client actually configures by hand, and Postgres is the one piece of
+infrastructure that already works the moment you run `docker compose up -d`,
+so it never needed a Part of its own until a session added a second host to
+compare it against in people's heads. It is not a sign anything was missing
+before.
 
 There is nothing to sign up for. This is plain, self-hosted **PostgreSQL 16**,
 not a managed database service: no Supabase project, no connection-pooler
@@ -640,13 +472,13 @@ anywhere except through that one connection string.
 
 ---
 
-## Part 6 — Stripe (card payments, and the fallback that carries LKR too)
+## Part 6 — Stripe (card payments, every region)
 
-Stripe is what New Zealand, Australia and the rest of the world check out
-through, in NZD, AUD or USD. It is also the fallback for Sri Lanka: with no
-`PAYHERE_MERCHANT_ID` / `PAYHERE_MERCHANT_SECRET` set, LKR checkout runs
-through Stripe instead of PayHere, rather than falling all the way to the
-simulated path.
+Stripe is the only card option, in every region: New Zealand, Australia and
+the rest of the world check out in NZD, AUD or USD, and Sri Lanka checks out
+in LKR through the same PaymentIntent flow. The only other way to pay is bank
+transfer (an uploaded slip an admin approves, `/admin/payments/transfers`),
+which needs no keys and is covered in the order-checkout code, not here.
 
 You need three values: a secret key, a publishable key, and a webhook signing
 secret.
@@ -663,15 +495,14 @@ secret.
 The secret key is a server secret and never reaches the browser. The
 publishable key is safe to publish, and this codebase never even reads it
 from a client component directly: it travels inside the checkout intent
-response the server already builds, the same way Whereby's api key never
-reaches the browser while the room url it produces deliberately does.
+response the server already builds.
 
 ### 2. Register the webhook, and read this bit twice
 
-A booking is created **only** by `/api/stripe/webhook`, never by the
+An order is marked paid **only** by `/api/stripe/webhook`, never by the
 browser's own success callback. That is what closes the lost-booking bug this
-rebuild exists to fix, and it means a secret key with no webhook secret can
-charge a real card and never turn it into a lesson.
+rebuild originally existed to fix, and it means a secret key with no webhook
+secret can charge a real card and never turn it into a paid order.
 
 1. **Developers → Webhooks → Add endpoint.**
 2. URL: `https://<your domain>/api/stripe/webhook`
@@ -690,9 +521,8 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 
 ### 4. Test it locally, with Stripe's own CLI
 
-Stripe's webhook cannot reach `localhost` any more than PayHere's
-`notify_url` can, but Stripe ships a tool that solves this with no tunnel at
-all:
+Stripe's webhook cannot reach `localhost`, but Stripe ships a tool that
+solves this with no tunnel at all:
 
 ```bash
 stripe listen --forward-to localhost:3000/api/stripe/webhook
@@ -703,10 +533,10 @@ rather than the dashboard's, and leave the terminal running while you test.
 
 1. `curl http://localhost:3000/api/status`. The `stripe` block should read
    `configured: true`, `webhookConfigured: true`.
-2. Book a lesson in a non-Sri-Lanka region and pay with Stripe's own test
-   card, `4242 4242 4242 4242`, any future expiry date, any 3-digit CVC.
-3. Expect the `stripe listen` terminal to print the event, the booking to
-   appear in `/account/bookings`, and the server console to log the
+2. Buy a course from `/courses` and pay with Stripe's own test card,
+   `4242 4242 4242 4242`, any future expiry date, any 3-digit CVC.
+3. Expect the `stripe listen` terminal to print the event, the order to show
+   `Paid` at `/account/orders/<reference>`, and the server console to log the
    fulfilment.
 
 ### 5. Going live later
@@ -727,8 +557,8 @@ keys and a live webhook endpoint, and swap all three values. No code changes;
 ## Part 7 — Resend (transactional email)
 
 Every email this platform sends, the welcome message, parental consent,
-booking confirmations and reminders, custom-plan notifications, payout
-notices, goes through Resend. Unset, nothing breaks: `sendEmail` prints the
+order confirmations, lesson-scheduled notices and payout notices, goes
+through Resend. Unset, nothing breaks: `sendEmail` prints the
 message to the server console instead of sending it, and reports success,
 which is how a parental consent link gets read in local development with no
 real inbox involved at all.
@@ -770,8 +600,8 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 ```
 
 `NEXT_PUBLIC_SITE_URL` is not a Resend setting, but every link an email
-carries (a consent link, a lesson join link, a payout notice) is built from
-it, and a relative URL does nothing useful inside an email client.
+carries (a consent link, an order link, a payout notice) is built from it,
+and a relative URL does nothing useful inside an email client.
 
 ### 4. Test it
 
@@ -786,85 +616,3 @@ trigger one of the emails and watch what happens.
    is expected, not a failure: it is how local development reads a consent
    link with no inbox involved.
 
----
-
-## Part 8 — PayPal (the second button, for everywhere except Sri Lanka)
-
-PayPal appears beside the Stripe payment form for New Zealand, Australia and
-the rest of the world. It never appears for Sri Lanka: that region checks out
-through PayHere, or Stripe as the LKR fallback, and `paypalAvailableFor()`
-refuses `lk` before it even looks at whether PayPal is configured. **Render
-nothing unless both `NEXT_PUBLIC_PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`
-are set**; with either missing, checkout looks and behaves exactly as it did
-before this Part existed.
-
-You need three values: a client id, a client secret, and a webhook id.
-
-### 1. Create a sandbox app
-
-1. Open <https://developer.paypal.com> and sign in with, or create, the
-   business account that will receive the payments.
-2. **Apps & Credentials**, with **Sandbox** selected at the top, not Live.
-3. **Create App**, give it a name, and open it.
-4. Copy the **Client ID** and the **Secret**.
-
-The client id is genuinely public: the PayPal SDK script needs it in the
-browser to render the button at all, and it travels through
-`NEXT_PUBLIC_PAYPAL_CLIENT_ID` exactly as its name says. The secret never
-leaves the server. `paypalConfigured()` requires both before anything
-renders, so a client id with no secret cannot mint the token a capture needs
-and is not treated as "configured" either.
-
-### 2. Register the webhook, and the one thing that works differently here
-
-Stripe and Whereby verify their webhooks with a local secret comparison.
-PayPal does not: there is no shared secret to hash against, and verifying a
-PayPal webhook means calling PayPal's own verification endpoint with the
-signed headers and the webhook id, over the network, on every delivery. That
-is a real difference in this codebase's `verifyPaypalWebhook`, not just a
-different dashboard screen to click through.
-
-1. In the same sandbox app, scroll to **Webhooks → Add Webhook**.
-2. URL: `https://<your domain>/api/paypal/webhook`
-3. Subscribe it to, at minimum:
-   - `PAYMENT.CAPTURE.COMPLETED`
-   - `PAYMENT.CAPTURE.REFUNDED`
-4. Copy the **Webhook ID** it shows. It is an id, not a secret string.
-
-### 3. Put them in `.env.local`
-
-```bash
-NEXT_PUBLIC_PAYPAL_CLIENT_ID=
-PAYPAL_CLIENT_SECRET=
-PAYPAL_WEBHOOK_ID=
-PAYPAL_MODE=sandbox
-```
-
-### 4. Pay with a sandbox account
-
-1. **Sandbox → Accounts** in the developer dashboard lists a personal
-   (buyer) account PayPal created automatically, with its own sandbox email
-   and password.
-2. Book a lesson in a non-Sri-Lanka region. The PayPal button should appear
-   beside the Stripe card form.
-3. Click it, log in with the sandbox buyer account, and approve the payment.
-4. Expect the booking to appear exactly as a Stripe test payment would:
-   through `fulfilPayment`, the same server-side path every provider uses,
-   never a parallel writer.
-
-### 5. Going live later
-
-Switch the toggle at the top of **Apps & Credentials** from Sandbox to Live,
-create or reuse a live app, repeat steps 1 to 3 for the live client id,
-secret and webhook, and set `PAYPAL_MODE=live`. A PayPal Live app needs the
-business account itself verified before it can accept real payments; if the
-dashboard says the account is not yet eligible, that is PayPal's own
-verification queue, not a setting anywhere in this codebase.
-
-> **A capture is money moving, exactly like Stripe's automatic-capture
-> PaymentIntents.** PayPal's Orders v2 capture call settles the payment in
-> the same request that reports success, so there is no "refuse before the
-> money moves" available here either. If a captured seat turns out to belong
-> to a class that filled up in the seconds since checkout started, the fix is
-> the same shape as Stripe's: refund it immediately afterward, and never
-> leave it uncounted and unrefunded.

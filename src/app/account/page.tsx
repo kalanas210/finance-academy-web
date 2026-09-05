@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { desc, eq } from "drizzle-orm";
 import {
   BookOpen,
-  CalendarDays,
   CircleAlert,
   CircleCheck,
   Clock3,
@@ -16,7 +15,6 @@ import { UnreadBadge } from "@/components/chat/unread-badge";
 import { PageHero } from "@/components/layout/page-hero";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Notice, Panel, Row, Rows } from "@/components/ui/panel";
-import { bookingCountsForStudent } from "@/lib/booking-queries";
 import { unreadTotalForStudent } from "@/lib/chat/queries";
 import { getDb } from "@/lib/db";
 import { ordersForStudent } from "@/lib/order-queries";
@@ -45,7 +43,6 @@ export default async function AccountPage() {
       )[0]
     : undefined;
 
-  const bookings = await bookingCountsForStudent(user.id);
   const unread = await unreadTotalForStudent(user.id);
   const orders = await ordersForStudent(user.id);
 
@@ -185,38 +182,10 @@ export default async function AccountPage() {
                 ) : null}
               </Panel>
 
-              {/* The way into the bookings pages. It has to live here: the site
-                  header is a client component and the session cookie is
-                  httpOnly, so the header cannot tell whether anybody is signed
-                  in, and a permanent "Your bookings" link would send signed-out
-                  visitors to a login screen for no stated reason. */}
-              <div className="rounded-2xl border border-line bg-white p-6 shadow-[var(--shadow-card)]">
-                <p className="flex items-center gap-2 text-[0.9rem] font-semibold text-ink-900">
-                  <CalendarDays className="size-4 text-brand-600" />
-                  Your bookings
-                </p>
-                <p className="mt-2 text-[0.85rem] leading-relaxed text-ink-500">
-                  {bookings.upcoming > 0
-                    ? `${bookings.upcoming} ${bookings.upcoming === 1 ? "lesson" : "lessons"} coming up. Change a time or cancel from here.`
-                    : bookings.past > 0
-                      ? "Nothing coming up. Your earlier lessons are still here."
-                      : "Nothing booked yet. Find a teacher and pick a time that suits you."}
-                </p>
-                <ButtonLink
-                  /* An empty bookings page is a dead end, so somebody with
-                     nothing booked is sent where they can do something. */
-                  href={bookings.upcoming + bookings.past > 0 ? "/account/bookings" : "/teachers"}
-                  variant="outline"
-                  size="sm"
-                  className="mt-4 w-full"
-                >
-                  {bookings.upcoming + bookings.past > 0 ? "See your bookings" : "Find a teacher"}
-                </ButtonLink>
-              </div>
-
-              {/* S9. Same reasoning as the bookings card above: the header
-                  cannot tell whether anybody is signed in, so this is the
-                  only place a permanent "Your orders" link can honestly go. */}
+              {/* S9. The header is a client component and the session cookie is
+                  httpOnly, so it cannot tell whether anybody is signed in, and
+                  this is the only place a permanent "Your orders" link can
+                  honestly go. */}
               <div className="rounded-2xl border border-line bg-white p-6 shadow-[var(--shadow-card)]">
                 <p className="flex items-center gap-2 text-[0.9rem] font-semibold text-ink-900">
                   <BookOpen className="size-4 text-brand-600" />

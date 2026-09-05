@@ -4,7 +4,6 @@ import { notFound, redirect } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 
 import { chatPostRefusal } from "@/components/chat/consent-refusal";
-import { CustomRequestCard } from "@/components/chat/custom-request-card";
 import { ReportControl } from "@/components/chat/report-control";
 import { Thread } from "@/components/chat/thread";
 import { PageHero } from "@/components/layout/page-hero";
@@ -96,25 +95,15 @@ export default async function AccountThreadPage({
 
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
             <div className="grid gap-6">
-              {/* Above the messages rather than among them: the request is not
-                  a message, it is the reason this conversation is allowed to
-                  exist, and it is what the offer below answers. */}
-              {view.customRequest ? <CustomRequestCard request={view.customRequest} /> : null}
-
               <Thread
                 conversationId={view.conversationId}
                 role={view.role}
                 otherName={view.otherName}
                 timezone={view.timezone}
                 messages={view.messages}
-                offers={view.offers}
                 serverNow={view.serverNow}
                 canPost={canPost}
                 postRefusal={refusal}
-                /* Only a teacher sends an offer, so the student's side never
-                   shows the composer and needs no gig list to build one. */
-                canOffer={false}
-                gigOptions={[]}
               />
             </div>
 

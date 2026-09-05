@@ -9,7 +9,6 @@ import { currencyFor, gigPrices, priceFor, splitCommission, toMinor } from "@/li
 import { getRegion } from "@/lib/region-server";
 import type { Currency, RegionId } from "@/lib/regions";
 import { bookingReference } from "@/lib/booking/reference";
-import type { StripeCheckoutPayload } from "@/lib/booking/api-types";
 import { canBook, isRestricted, isSuspended } from "@/lib/session";
 import { requireStripe, stripeConfigured, stripeCurrency, stripePublishableKey } from "@/lib/stripe";
 
@@ -45,6 +44,18 @@ export const HOURS_STEP = 0.5;
     otherwise ignore entirely, same as `checkout.ts`'s old `NOTE_MAX_LENGTH`
     truncated a booking note before this pivot. */
 const COMMENT_MAX_LENGTH = 2000;
+
+/**
+ * Relocated from the now-deleted `booking/api-types.ts` (S12): the shape
+ * Stripe Elements needs to mount, unchanged since S9. `course-order-form.tsx`
+ * and `stripe-payment.tsx` both import it from here now, as the type's one
+ * surviving owner.
+ */
+export type StripeCheckoutPayload = {
+  publishableKey: string;
+  clientSecret: string;
+  returnUrl: string;
+};
 
 export type StartOrderCheckoutInput = {
   user: Pick<AuthUser, "id" | "status" | "consentStatus">;

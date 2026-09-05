@@ -20,9 +20,9 @@ import { canBook, requireUser } from "@/lib/session";
  *
  * A student can arrive here with an empty list and no way to fill it, which is
  * the whole reason the empty copy names what would: a conversation exists only
- * once a booking links this student to a teacher, or once they have asked one
- * for a custom plan. There are no cold messages on this platform in either
- * direction, and this page is where that becomes visible rather than mysterious.
+ * once a booking links this student to a teacher. There are no cold messages on
+ * this platform in either direction, and this page is where that becomes
+ * visible rather than mysterious.
  */
 
 export const metadata: Metadata = {
@@ -77,16 +77,14 @@ export default async function AccountMessagesPage() {
               <ConversationList
                 items={conversations}
                 hrefBase="/account/messages"
-                viewer="student"
-                empty="No conversations yet. Book a lesson with a teacher, or ask one for a custom plan, and the thread opens here."
+                empty="No conversations yet. Once an admin assigns you a lesson with a teacher, you can message them from your order page."
               />
             </Panel>
 
             <Notice tone="info" icon={ShieldCheck} title="How messages work here">
               <p>
-                You can message a teacher once you have booked a lesson with them, or after you have
-                sent them a request for a custom plan. Nobody can start a conversation with you out
-                of the blue.
+                You can message a teacher once an admin has assigned you a lesson with them. Nobody can
+                start a conversation with you out of the blue.
               </p>
               <p className="mt-3">
                 Phone numbers, email addresses and links to other apps are not delivered, so

@@ -6,14 +6,9 @@ import { BadgeCheck, ExternalLink, Languages, MapPin, PlayCircle, ChevronRight }
 import Link from "next/link";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { Reveal } from "@/components/ui/reveal";
-import { Empty, Pill } from "@/components/ui/panel";
+import { Pill } from "@/components/ui/panel";
 import { ButtonLink } from "@/components/ui/button";
 import { CtaBand } from "@/components/home/cta-band";
-import { CustomPlanForm } from "@/components/chat/custom-plan-form";
-import { GigCard } from "@/components/teachers/gig-card";
-import { currencyFor } from "@/lib/money";
-import { getRegion } from "@/lib/region-server";
-import { getCurrentUser } from "@/lib/session";
 import { publicProfile } from "@/lib/teacher-queries";
 import { countryLabel } from "@/lib/teachers";
 import { site } from "@/lib/site";
@@ -99,28 +94,9 @@ export default async function TeacherProfilePage({
   const data = await getProfile((await params).slug);
   if (!data) notFound();
 
-  const { profile, gigs } = data;
+  const { profile } = data;
   const firstName = profile.displayName.split(/\s+/)[0] || profile.displayName;
   const videoUrl = safeVideoUrl(profile.introVideoUrl);
-
-  /*
-   * Two cookie reads, for the custom plan panel at the foot of the page.
-   *
-   * `getRegion` gives the currency the budget hint is worded in, and it is also
-   * what stamps `custom_requests.budget_currency` when the form is submitted:
-   * that column is how a student's currency reaches a teacher who cannot see
-   * their region. `getCurrentUser` decides whether the panel shows the form or
-   * a sign-in link, because the session cookie is httpOnly and the form is a
-   * client component that cannot tell.
-   *
-   * Both make this route render on demand rather than being cached whole, which
-   * it already effectively was: it reads the profile and its gigs from the
-   * database on every request. The S2 rule this must not break is about the
-   * ROOT LAYOUT, where a dynamic API would drag the four prerendered region
-   * landings down with it. A single page paying for its own cookie read is the
-   * sanctioned case.
-   */
-  const [region, viewer] = await Promise.all([getRegion(), getCurrentUser()]);
 
   return (
     <>      <section className="relative overflow-hidden border-b border-line bg-canvas-2 pt-[100px] pb-16 lg:pt-[120px] lg:pb-24">
@@ -268,56 +244,26 @@ export default async function TeacherProfilePage({
       <section className="bg-white py-20 lg:py-24">
         <div className="container-site">
           <SectionHeading
-            eyebrow="Lessons"
-            title={`Lessons with ${firstName}`}
-            copy="Prices are shown in the currency of the region you are browsing from, exactly as this teacher set them."
+            eyebrow={`Learn with ${firstName}`}
+            title="Book a course, and we will arrange the time"
+            copy="Choose a subject and how many hours you would like on Courses. An admin then arranges a teacher and a time from their declared availability, and it can be this teacher if they teach it."
           />
 
-          {gigs.length > 0 ? (
-            <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {gigs.map((gig, i) => (
-                <Reveal key={gig.id} delay={i * 0.06} className="h-full">
-                  <GigCard gig={gig} />
-                </Reveal>
-              ))}
+          <Reveal delay={0.08}>
+            <div className="mt-12 flex justify-center">
+              <ButtonLink href="/courses" size="lg">
+                Browse courses
+              </ButtonLink>
             </div>
-          ) : (
-            <div className="mt-12">
-              <Empty>{firstName} has not published any lessons yet. Please check back soon.</Empty>
-            </div>
-          )}
+          </Reveal>
 
           <Reveal delay={0.12}>
-            <div className="mt-12 flex justify-center">
+            <div className="mt-6 flex justify-center">
               <ButtonLink href="/teachers" variant="outline" size="lg">
                 Browse all teachers
               </ButtonLink>
             </div>
           </Reveal>
-        </div>
-      </section>
-
-      {/*
-        The other way into a conversation.
-
-        A booking opens a thread, and so does this. There is no third way and
-        there is no way at all from the teacher's side, which is what "no cold
-        messages to children" means in practice: an adult on this platform
-        cannot reach a student who has not first booked with them or asked them
-        for something.
-      */}
-      <section className="py-20 lg:py-24">
-        <div className="container-site">
-          <div className="mx-auto max-w-2xl">
-            <Reveal>
-              <CustomPlanForm
-                teacherProfileId={profile.id}
-                teacherName={profile.displayName}
-                currency={currencyFor(region)}
-                signedIn={Boolean(viewer)}
-              />
-            </Reveal>
-          </div>
         </div>
       </section>
 

@@ -10,8 +10,6 @@ import { getDb } from "@/lib/db";
 import {
   auditLog,
   conversations,
-  gigs,
-  lessonSessions,
   messages,
   reports,
   teacherProfiles,
@@ -209,15 +207,6 @@ export type ReportedMessage = {
   createdAt: Date;
 };
 
-export type ReportedLesson = {
-  id: string;
-  startsAt: Date;
-  endsAt: Date;
-  status: string;
-  gigTitle: string | null;
-  teacherName: string | null;
-};
-
 export type ReportTimelineEntry = {
   action: string;
   at: Date;
@@ -243,7 +232,11 @@ export type ReportDetail = {
   handledBy: string | null;
   /** The reported message, body included. Only ever rendered to an admin. */
   message: ReportedMessage | null;
-  lesson: ReportedLesson | null;
+  /** S12: always null. `lesson_sessions`/`gigs` are dropped along with the
+      old gig/booking flow, so a legacy `targetType: "lesson"` report has
+      nothing left to look up; the detail page's existing `Empty(...)`
+      fallback renders unconditionally for one. */
+  lesson: null;
   teacher: { profileId: string; slug: string; displayName: string } | null;
   /** Every audit row filed against this report, oldest first. */
   timeline: ReportTimelineEntry[];
@@ -280,8 +273,11 @@ export async function reportDetail(id: string): Promise<ReportDetail | null> {
 
   const sender = alias(userTable, "message_sender");
 
-  /* Three independent lookups, so they cost one round trip rather than three. */
-  const [messageRows, lessonRows, timelineRows] = await Promise.all([
+  /* Two independent lookups, so they cost one round trip rather than two. A
+     third, for `lesson_sessions`/`gigs`, used to run here for a "lesson"
+     report; both tables are dropped in S12, so `lesson` is now always null
+     (see `ReportDetail`'s own field comment) and no query is left to run. */
+  const [messageRows, timelineRows] = await Promise.all([
     row.report.messageId
       ? db
           .select({
@@ -296,23 +292,6 @@ export async function reportDetail(id: string): Promise<ReportDetail | null> {
           .from(messages)
           .leftJoin(sender, eq(sender.id, messages.senderId))
           .where(eq(messages.id, row.report.messageId))
-          .limit(1)
-      : Promise.resolve([]),
-
-    row.report.lessonSessionId
-      ? db
-          .select({
-            id: lessonSessions.id,
-            startsAt: lessonSessions.startsAt,
-            endsAt: lessonSessions.endsAt,
-            status: lessonSessions.status,
-            gigTitle: gigs.title,
-            teacherName: teacherProfiles.displayName,
-          })
-          .from(lessonSessions)
-          .leftJoin(gigs, eq(gigs.id, lessonSessions.gigId))
-          .leftJoin(teacherProfiles, eq(teacherProfiles.id, lessonSessions.teacherProfileId))
-          .where(eq(lessonSessions.id, row.report.lessonSessionId))
           .limit(1)
       : Promise.resolve([]),
 
@@ -335,7 +314,6 @@ export async function reportDetail(id: string): Promise<ReportDetail | null> {
   ]);
 
   const message = messageRows[0];
-  const lesson = lessonRows[0];
 
   return {
     id: row.report.id,
@@ -369,16 +347,7 @@ export async function reportDetail(id: string): Promise<ReportDetail | null> {
           createdAt: message.createdAt,
         }
       : null,
-    lesson: lesson
-      ? {
-          id: lesson.id,
-          startsAt: lesson.startsAt,
-          endsAt: lesson.endsAt,
-          status: lesson.status,
-          gigTitle: lesson.gigTitle,
-          teacherName: lesson.teacherName,
-        }
-      : null,
+    lesson: null,
     teacher:
       row.teacherProfileId && row.teacherSlug && row.teacherDisplayName
         ? {

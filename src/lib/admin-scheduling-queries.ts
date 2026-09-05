@@ -49,6 +49,29 @@ export type SchedulingQueueRow = {
 };
 
 /**
+ * How many `order_sessions` are booked and start within the next 7 days.
+ *
+ * The dashboard's "Upcoming sessions" tile (S12, replacing the Whereby-era
+ * `lessons/admin-queries.ts`'s `upcomingSessionsCount`, which counted
+ * `lesson_sessions` rows a gig-checkout booking created). `booked` only:
+ * a `held` row is a hold nobody has confirmed yet, and counting it here would
+ * tell an admin more lessons are locked in than actually are.
+ */
+export async function upcomingOrderSessionsCount(): Promise<number> {
+  const db = getDb();
+  if (!db) return 0;
+
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(orderSessions)
+    .where(
+      sql`${orderSessions.status} = 'booked' and ${orderSessions.startsAt} between now() and now() + interval '7 days'`,
+    );
+
+  return row?.count ?? 0;
+}
+
+/**
  * The admin scheduling queue: every paid order with hours still to assign,
  * plus every bank-transfer order still waiting on a slip decision - linked
  * out to the existing transfer-review screen rather than rebuilt here.

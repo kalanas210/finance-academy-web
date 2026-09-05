@@ -8,6 +8,19 @@ import { orders, payments } from "@/lib/db/schema";
 import type { Currency } from "@/lib/regions";
 
 /**
+ * How long after a lesson (or, now, an order session) starts a payout batch
+ * may pick its ledger row up.
+ *
+ * Relocated from `src/lib/booking/fulfil.ts` (S12), which no longer exists:
+ * `fulfilPayment` and the gig/booking flow it served are retired along with
+ * `gigs`/`bookings`/`booking_holds`/`lesson_sessions`, but the constant
+ * itself is not booking-specific and `src/lib/ledger/order-session-ledger.ts`
+ * still needs it for an order session's own `ledger_entries.available_at`.
+ * Still 24 hours, unchanged since S4/S6.
+ */
+export const DISPUTE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
  * The order analog of `fulfilPayment` (`src/lib/booking/fulfil.ts`), and
  * deliberately a separate, much smaller function rather than a branch bolted
  * onto it: an order has no slot to claim, no lesson session to create and no
@@ -203,4 +216,81 @@ export async function fulfilOrderPayment(input: OrderFulfilInput): Promise<Order
 
     return { status: "created", orderId: order.id, paymentId };
   });
+}
+
+/**
+ * Records money actually returned.
+ *
+ * Relocated from `src/lib/booking/fulfil.ts` (S12): genuinely
+ * provider/booking-agnostic, since it matches `payments` by
+ * `(provider, provider_payment_id)` and updates `refunded_minor`/`status`,
+ * with zero dependency on `bookings`/`gigs`/`booking_holds` - the only
+ * function `fulfilPayment`'s retirement could not simply take down with it.
+ * Called by the Stripe `charge.refunded` webhook for a refund against ANY
+ * payment, order-sourced included. Sets `payments.refunded_minor`,
+ * `refunded_at` and `status`, and writes NO ledger row: the compensating
+ * ledger entry is written at cancellation time, because that is when the
+ * platform decided what it owed. `refundedMinor` is the provider's
+ * CUMULATIVE refunded total for the charge, not the size of this one refund,
+ * which is what Stripe sends and what makes a replayed event harmless.
+ */
+export async function recordRefund(input: {
+  /** The database's `payment_provider` enum, spelled out locally rather than
+      imported from a type that no longer exists, matching this file's own
+      convention above. */
+  provider: "stripe" | "payhere" | "paypal" | "simulated" | "manual";
+  providerPaymentId: string;
+  refundedMinor: number;
+  refundedAt: Date;
+  rawPayload: unknown;
+}): Promise<{ ok: boolean; paymentId: string | null }> {
+  const db = requireDb();
+
+  const [payment] = await db
+    .select({ id: payments.id, amountMinor: payments.amountMinor })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.provider, input.provider),
+        eq(payments.providerPaymentId, input.providerPaymentId),
+      ),
+    )
+    .limit(1);
+
+  if (!payment) return { ok: false, paymentId: null };
+
+  /* Clamped, because `refunded_minor` is an int4 column and a provider total
+     larger than what we charged means we have misread the message rather than
+     that we owe more than we took. */
+  const refundedMinor = Math.max(0, Math.min(input.refundedMinor, payment.amountMinor));
+
+  await db
+    .update(payments)
+    .set({
+      refundedMinor,
+      refundedAt: input.refundedAt,
+      status: refundedMinor >= payment.amountMinor ? "refunded" : "partially_refunded",
+    })
+    /* `raw_payload` deliberately keeps the ORIGINAL charge body. Overwriting it
+       with the refund body would destroy the only record of what was taken in
+       the first place; the refund body goes on the audit row instead. */
+    .where(eq(payments.id, payment.id));
+
+  await audit({
+    actorId: null,
+    action: "payment.refunded",
+    entityType: "payment",
+    entityId: payment.id,
+    detail: {
+      provider: input.provider,
+      providerPaymentId: input.providerPaymentId,
+      refundedMinor,
+      chargedMinor: payment.amountMinor,
+      refundedAt: input.refundedAt.toISOString(),
+      payload: input.rawPayload,
+    },
+    request: "none",
+  });
+
+  return { ok: true, paymentId: payment.id };
 }

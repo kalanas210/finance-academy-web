@@ -1,24 +1,22 @@
-import { after, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 
 import { audit } from "@/lib/audit";
-import { fulfilPayment, recordRefund } from "@/lib/booking/fulfil";
-import { fulfilOfferPayment, offerHoldsFor } from "@/lib/booking/offer-fulfil";
-import { fulfilOrderPayment } from "@/lib/booking/order-fulfil";
-import { sendBookingNotifications } from "@/lib/email";
+import { fulfilOrderPayment, recordRefund } from "@/lib/booking/order-fulfil";
 import type { Currency } from "@/lib/regions";
-import { getStripe, stripeWebhookConfigured, verifyStripeEvent } from "@/lib/stripe";
+import { stripeWebhookConfigured, verifyStripeEvent } from "@/lib/stripe";
 
 export const dynamic = "force-dynamic";
 
 /**
  * POST /api/stripe/webhook
  *
- * The only place a Stripe payment becomes a booking. The browser is never
+ * The only place a Stripe payment becomes a paid order. The browser is never
  * allowed to write: it confirms the card, gets redirected to a waiting page and
- * polls, while this handler does the actual work. That inversion is the fix for
- * the lost-booking bug the rebuild inherited, where a closed tab between the
- * card form and our server meant a real charge and no lesson.
+ * polls, while this handler does the actual work. Since S12 (Whereby/PayHere/
+ * PayPal/offers/groups/the old gig-checkout flow all retired), this is also
+ * the ONLY kind of Stripe intent this app creates: every PaymentIntent carries
+ * `metadata.kind === "order"` and is routed to `fulfilOrderPayment`.
  *
  * Three rules run through this file.
  *
@@ -32,14 +30,14 @@ export const dynamic = "force-dynamic";
  * No session, no region. This request comes from Stripe. It carries no session
  * cookie and no `ll_region` cookie, so `getCurrentUser()` would be null and
  * `getRegion()` would quietly answer "global" and stamp every row USD. The
- * student's identity and the booking's region come from the hold row, looked up
- * by our own reference, which was frozen when the student was quoted.
+ * student's identity and the order's region come from the `orders` row, looked
+ * up by our own reference, which was frozen when the student was quoted.
  *
  * Status codes are instructions to Stripe, not descriptions of our feelings. A
  * 400 means "do not retry, the signature was wrong". A 500 means "please retry,
  * something transient broke", which is why nothing below catches a database
  * error. A 200 means "handled, stop", including for a rejection, because no
- * amount of retrying makes a taken slot free.
+ * amount of retrying makes an unpaid order paid.
  */
 
 const SUPPORTED_CURRENCIES = ["LKR", "NZD", "AUD", "USD"] as const;
@@ -87,161 +85,46 @@ async function handlePaymentIntentSucceeded(
     return;
   }
 
-  const fulfilInput = {
-    provider: "stripe",
-    /* The PaymentIntent id, which is stable across every delivery and retry of
-       this event, so the unique index on (provider, provider_payment_id) makes
-       a replay a no-op. */
-    providerPaymentId: intent.id,
-    reference,
-    /* What was actually captured, not what was requested. */
-    amountMinor: intent.amount_received,
-    currency,
-    paidAt: eventTime(event),
-    rawPayload: event,
-  } as const;
-
   /*
-   * S9 orders. `kind: "order"` is the one metadata field nothing else in this
-   * codebase sets (checked against this file's own `fulfilInput` above and
-   * against `chat/offer-checkout.ts`'s metadata block), so this intent was
-   * created by `startOrderCheckout` and is routed to `fulfilOrderPayment`
-   * instead of the gig/group/offer path below. An order has no slot, no hold
-   * and no lesson session, so there is nothing here for `offerHoldsFor` or
-   * `fulfilPayment` to do with it.
+   * S12: this is now the ONLY kind of PaymentIntent this app ever creates.
+   * `kind: "order"` is stamped by `startOrderCheckout`
+   * (`src/lib/booking/order-checkout.ts`); the gig/group/offer path that used
+   * to run below this check (`fulfilPayment`, `offerHoldsFor`) is retired
+   * along with `gigs`/`bookings`/`booking_holds`/`offers`. An intent with no
+   * such metadata was not created by this app's own checkout and is logged
+   * rather than guessed at.
    */
-  if (intent.metadata?.kind === "order") {
-    const result = await fulfilOrderPayment({
-      provider: "stripe",
-      providerPaymentId: fulfilInput.providerPaymentId,
-      reference: fulfilInput.reference,
-      amountMinor: fulfilInput.amountMinor,
-      currency: fulfilInput.currency,
-      paidAt: fulfilInput.paidAt,
-      rawPayload: fulfilInput.rawPayload,
-    });
-
-    if (result.status === "created") {
-      await audit({
-        actorId: null,
-        action: "payment.fulfilled",
-        entityType: "order",
-        entityId: result.orderId,
-        detail: {
-          reference,
-          provider: "stripe",
-          providerPaymentId: intent.id,
-          amountMinor: intent.amount_received,
-          currency,
-          eventId: event.id,
-        },
-        request: "none",
-      });
-      return;
-    }
-
-    if (result.status === "already_fulfilled") {
-      console.info(`[stripe] ${event.id} for ${reference} (order) was already fulfilled`);
-      return;
-    }
-
-    /* Terminal. The money moved, the payment row exists with no order behind
-       it, and it needs refunding by hand. Answering 200 stops Stripe retrying
-       a condition a retry cannot fix; the audit row and the log are how a
-       person finds out, exactly as the gig/group/offer path below does. */
+  if (intent.metadata?.kind !== "order") {
     console.error(
-      `[stripe] order fulfilment rejected for ${reference}: ${result.reason}. Payment ${intent.id} needs refunding.`,
+      `[stripe] ${intent.id} for ${reference} carries no recognised metadata.kind; no order was created.`,
     );
     await audit({
       actorId: null,
       action: "payment.rejected",
       entityType: "payment",
-      entityId: result.paymentId ?? intent.id,
-      detail: {
-        reference,
-        provider: "stripe",
-        providerPaymentId: intent.id,
-        reason: result.reason,
-        amountMinor: intent.amount_received,
-        currency,
-        eventId: event.id,
-      },
+      entityId: intent.id,
+      detail: { reference, reason: "unrecognised_intent" },
       request: "none",
     });
     return;
   }
 
-  /*
-   * A custom plan is one charge and several lessons.
-   *
-   * `offerHoldsFor` is one indexed read on the reference Stripe echoed back. It
-   * answers null for every ordinary single-lesson checkout, which is what this
-   * route has always handled, so that path is unchanged below. When it answers a
-   * group, `fulfilOfferPayment` calls the SAME `fulfilPayment` once per session,
-   * so every booking, lesson session, ledger row and Whereby room is created by
-   * the one writer S4 established.
-   */
-  const plan = await offerHoldsFor(reference);
-
-  if (plan) {
-    const offer = await fulfilOfferPayment(fulfilInput);
-
-    /* One per booking that was actually created, scheduled rather than awaited
-       for the reason the single-lesson path defers its email: Stripe retries a
-       webhook it does not hear back from quickly. */
-    for (const booking of offer.notifications) {
-      after(() => sendBookingNotifications({ kind: "created", booking }));
-    }
-
-    await audit({
-      actorId: null,
-      action: offer.created > 0 ? "payment.fulfilled" : "payment.rejected",
-      entityType: "offer",
-      entityId: offer.offerId,
-      detail: {
-        reference,
-        provider: "stripe",
-        providerPaymentId: intent.id,
-        amountMinor: intent.amount_received,
-        currency,
-        eventId: event.id,
-        created: offer.created,
-        alreadyFulfilled: offer.alreadyFulfilled,
-        rejected: offer.rejected,
-        /* A session whose hold was taken over before the payment landed has no
-           reference left to write a `payments` row against, so it never reaches
-           the refund queue. This is the only record that it happened. */
-        missing: offer.missing,
-      },
-      request: "none",
-    });
-
-    /* Terminal for the sessions that failed: the money moved, those references
-       have a payment row and no booking, and they need refunding by hand. A 200
-       still goes back, because a retry cannot make a taken slot free. */
-    if (offer.rejected.length > 0 || offer.missing > 0) {
-      console.error(
-        `[stripe] ${offer.rejected.length} rejected and ${offer.missing} missing sessions of ` +
-          `plan ${offer.offerId}. Payment ${intent.id} is partly unspent and needs refunding.`,
-      );
-    }
-    return;
-  }
-
-  const result = await fulfilPayment(fulfilInput);
+  const result = await fulfilOrderPayment({
+    provider: "stripe",
+    providerPaymentId: intent.id,
+    reference,
+    amountMinor: intent.amount_received,
+    currency,
+    paidAt: eventTime(event),
+    rawPayload: event,
+  });
 
   if (result.status === "created") {
-    /* Scheduled rather than awaited: Stripe retries a webhook it does not hear
-       back from quickly, and holding the 200 behind Resend would produce a
-       second delivery of an event already handled. */
-    const notify = result.notify;
-    after(() => sendBookingNotifications({ kind: "created", booking: notify }));
-
     await audit({
       actorId: null,
       action: "payment.fulfilled",
-      entityType: "booking",
-      entityId: result.bookingId,
+      entityType: "order",
+      entityId: result.orderId,
       detail: {
         reference,
         provider: "stripe",
@@ -256,54 +139,16 @@ async function handlePaymentIntentSucceeded(
   }
 
   if (result.status === "already_fulfilled") {
-    console.info(`[stripe] ${event.id} for ${reference} was already fulfilled`);
+    console.info(`[stripe] ${event.id} for ${reference} (order) was already fulfilled`);
     return;
   }
 
-  /*
-   * S7 groups, one reason gets an automatic refund rather than joining the
-   * manual queue below: an occurrence that filled up in the seconds between
-   * this checkout starting and this webhook landing is nobody's fault and
-   * nothing a human decision improves, unlike every other rejection reason.
-   *
-   * This app's PaymentIntents use automatic capture (no `capture_method`
-   * override), so the charge has already settled by the time this event
-   * fires; there is no "refuse before the money moves" available here. The
-   * refund is synchronous, in the webhook handler itself, with an
-   * idempotency key derived from the reference so a replayed event refunds
-   * once rather than twice. Failure is logged and swallowed, exactly like the
-   * existing cancellation refund in `src/lib/booking-actions.ts`: this
-   * handler must still answer 200, because a retry cannot make a taken seat
-   * free, and the payment row with no booking behind it is still the queue a
-   * human can fall back to.
-   */
-  if (result.reason === "occurrence_full") {
-    const stripe = getStripe();
-    if (stripe) {
-      try {
-        await stripe.refunds.create(
-          { payment_intent: intent.id, metadata: { reference } },
-          { idempotencyKey: `refund-occurrence-full-${reference}` },
-        );
-        console.error(
-          `[stripe] fulfilment rejected occurrence_full for ${reference}; payment ${intent.id} refunded automatically.`,
-        );
-      } catch (error) {
-        console.error(
-          `[stripe] occurrence_full refund FAILED for ${reference} (payment ${intent.id}); needs a human.`,
-          error,
-        );
-      }
-    }
-  }
-
-  /* Terminal. The money moved, the payment row exists with no booking behind
-     it, and it needs refunding by hand (unless the occurrence_full branch
-     above already refunded it automatically). Answering 200 stops Stripe
-     retrying a condition a retry cannot fix; the audit row and the log are
-     how a person finds out. */
+  /* Terminal. The money moved, the payment row exists with no order behind
+     it, and it needs refunding by hand. Answering 200 stops Stripe retrying
+     a condition a retry cannot fix; the audit row and the log are how a
+     person finds out. */
   console.error(
-    `[stripe] fulfilment rejected for ${reference}: ${result.reason}. Payment ${intent.id} needs refunding.`,
+    `[stripe] order fulfilment rejected for ${reference}: ${result.reason}. Payment ${intent.id} needs refunding.`,
   );
   await audit({
     actorId: null,

@@ -112,10 +112,12 @@ export async function sendMessageAction(
  *
  * Field: `teacherProfileId`.
  *
- * This is what the "Message your teacher" control on a booking posts to. It
- * passes `source: "booking"` and nothing else: `ensureConversation` finds the
- * booking itself, from the session's own student id, precisely so that a form
- * cannot name which booking is supposed to justify the thread.
+ * This is what the "Message your teacher" control on an assigned order session
+ * posts to. It passes `source: "order"` and nothing else: `ensureConversation`
+ * finds the assigned session itself, from the session's own student id,
+ * precisely so that a form cannot name which session is supposed to justify
+ * the thread. (S12: was `source: "booking"`, re-pointed at the order model
+ * since `bookings` is dropped along with the old gig-checkout flow.)
  */
 export async function openConversationAction(
   _prev: ActionState,
@@ -128,10 +130,10 @@ export async function openConversationAction(
 
   const teacherProfileId = field(form, "teacherProfileId", 64);
   if (!teacherProfileId) {
-    return { error: "We could not tell which teacher this is for. Please try again from the booking." };
+    return { error: "We could not tell which teacher this is for. Please try again from your order." };
   }
 
-  const result = await ensureConversation({ user, teacherProfileId, source: "booking" });
+  const result = await ensureConversation({ user, teacherProfileId, source: "order" });
   if (!result.ok) return { error: result.refusal.message };
 
   /* Outside any try/catch. `redirect` works by throwing a control-flow error,

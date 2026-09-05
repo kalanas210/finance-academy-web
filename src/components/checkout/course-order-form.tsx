@@ -10,7 +10,7 @@ import { StripePayment } from "@/components/checkout/stripe-payment";
 import { useRegion } from "@/components/regions/region-provider";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/panel";
-import type { StripeCheckoutPayload } from "@/lib/booking/api-types";
+import type { StripeCheckoutPayload } from "@/lib/booking/order-checkout";
 import { currencyFor, formatCurrency, gigPrices, priceFor } from "@/lib/money";
 
 /**

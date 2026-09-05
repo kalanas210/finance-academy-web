@@ -121,7 +121,7 @@ export default async function AdminConversationsPage({
               ? "Nothing matches that. The search looks at student names and emails, teacher names, and the words inside messages, including the ones that were held back."
               : onlyBlocked
                 ? "No message has been held back yet. That is the state to hope for."
-                : "No conversations yet. One opens when a student books a lesson or sends a teacher a request for a custom plan."}
+                : "No conversations yet. One opens when an admin assigns a student a lesson."}
           </Empty>
         </div>
       ) : (

@@ -3,14 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft, Eye, ShieldAlert } from "lucide-react";
 
-import { OfferStatusPill } from "@/components/chat/offer-status-pill";
-import {
-  CUSTOM_REQUEST_STATUS_LABELS,
-  CUSTOM_REQUEST_STATUS_TONES,
-} from "@/components/chat/custom-request-card";
 import { Empty, Notice, Panel, Pill, Row, Rows } from "@/components/ui/panel";
 import { adminConversation, auditConversationView } from "@/lib/chat/admin-queries";
-import type { ThreadMessage, ThreadOffer } from "@/lib/chat/queries";
+import type { ThreadMessage } from "@/lib/chat/queries";
 import { describeMatches } from "@/lib/content-filter";
 import { requireAdmin } from "@/lib/session";
 
@@ -115,16 +110,6 @@ export default async function AdminConversationPage({
               </ol>
             )}
           </Panel>
-
-          {thread.offers.length > 0 ? (
-            <Panel title="Offers on this thread">
-              <ul className="grid gap-4">
-                {thread.offers.map((offer) => (
-                  <OfferRow key={offer.id} offer={offer} />
-                ))}
-              </ul>
-            </Panel>
-          ) : null}
         </div>
 
         <aside className="pin-tall grid content-start gap-6">
@@ -154,40 +139,6 @@ export default async function AdminConversationPage({
               />
             </Rows>
           </Panel>
-
-          {thread.customRequest ? (
-            <Panel title="What they asked for">
-              <Rows>
-                <Row label="Subject" value={thread.customRequest.subject} />
-                <Row
-                  label="Sessions a week"
-                  value={thread.customRequest.sessionsPerWeek?.toString() ?? "Not said"}
-                />
-                <Row label="Budget" value={thread.customRequest.budgetLabel ?? "Not said"} />
-                <Row
-                  label="State"
-                  value={
-                    /* The label map, not the raw enum. Everything else on these
-                       screens is prose, and a lowercase "withdrawn" in the
-                       middle of it reads as a leak rather than a value. */
-                    <Pill tone={CUSTOM_REQUEST_STATUS_TONES[thread.customRequest.status]}>
-                      {CUSTOM_REQUEST_STATUS_LABELS[thread.customRequest.status]}
-                    </Pill>
-                  }
-                />
-              </Rows>
-              {thread.customRequest.goals ? (
-                <p className="mt-5 text-[0.9rem] leading-relaxed whitespace-pre-wrap text-ink-700">
-                  {thread.customRequest.goals}
-                </p>
-              ) : null}
-              {thread.customRequest.preferredSchedule ? (
-                <p className="mt-3 text-[0.85rem] leading-relaxed text-ink-500">
-                  When they can do it: {thread.customRequest.preferredSchedule}
-                </p>
-              ) : null}
-            </Panel>
-          ) : null}
         </aside>
       </div>
     </>
@@ -247,39 +198,6 @@ function MessageRow({ message }: { message: ThreadMessage }) {
             Only you and the person who wrote it can read this.
           </span>
         </p>
-      ) : null}
-    </li>
-  );
-}
-
-/** One offer, flat and read-only. No accept, no decline, no withdraw. */
-function OfferRow({ offer }: { offer: ThreadOffer }) {
-  return (
-    <li className="rounded-xl border border-line bg-canvas p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <p className="text-[0.9375rem] font-semibold text-ink-900">
-          {offer.sessionsCount === 1 ? "1 session" : `${offer.sessionsCount} sessions`} of{" "}
-          {offer.durationMinutes} minutes
-        </p>
-        <OfferStatusPill status={offer.status} />
-      </div>
-
-      <p className="mt-2 text-[0.9rem] text-ink-700">
-        {offer.totalLabel} in total, {offer.perSessionLabel} a session
-        {offer.gigTitle ? ` · ${offer.gigTitle}` : ""}
-      </p>
-
-      <p className="mt-1 text-[0.8rem] text-ink-400">
-        Sent {formatDateTime(new Date(offer.createdAt))}
-        {offer.expiresAt ? ` · expires ${formatDateTime(new Date(offer.expiresAt))}` : ""}
-      </p>
-
-      {offer.proposedTimes.length > 0 ? (
-        <ul className="mt-3 grid gap-1 text-[0.85rem] text-ink-500">
-          {offer.proposedTimes.map((iso) => (
-            <li key={iso}>{formatDateTime(new Date(iso))}</li>
-          ))}
-        </ul>
       ) : null}
     </li>
   );

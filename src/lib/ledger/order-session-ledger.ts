@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 
-import { DISPUTE_WINDOW_MS } from "@/lib/booking/fulfil";
+import { DISPUTE_WINDOW_MS } from "@/lib/booking/order-fulfil";
 import type { DbOrTx } from "@/lib/db";
 import { ledgerEntries, orders, orderSessions, payments } from "@/lib/db/schema";
 import { splitCommission } from "@/lib/money";
@@ -9,8 +9,9 @@ import { splitCommission } from "@/lib/money";
 /**
  * The ledger write path for an `order_sessions` row.
  *
- * `fulfilPayment` (`src/lib/booking/fulfil.ts`) is still the only writer of a
- * `bookings`-sourced ledger row. This is its order-session counterpart:
+ * `fulfilPayment` (the gig/booking writer, retired in S12 along with
+ * `bookings`/`gigs`) used to be the only writer of a ledger row; this is its
+ * order-session counterpart and, since S12, the only one left.
  * `admin-scheduling-actions.ts`'s `scheduleOrderSessionAction` calls
  * `createLedgerEntryForOrderSession` inside the same transaction as the
  * `order_sessions` insert, and `cancelOrderSessionAction` calls

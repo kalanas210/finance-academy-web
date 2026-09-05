@@ -7,7 +7,7 @@ import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-
 import { Lock } from "lucide-react";
 import { FormNotice } from "@/components/auth/auth-card";
 import { Button, ButtonLink } from "@/components/ui/button";
-import type { StripeCheckoutPayload } from "@/lib/booking/api-types";
+import type { StripeCheckoutPayload } from "@/lib/booking/order-checkout";
 
 /**
  * Paying by card, through Stripe Elements.

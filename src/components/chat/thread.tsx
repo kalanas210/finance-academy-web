@@ -4,17 +4,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useRouter } from "next/navigation";
 import { ArrowDown, CircleAlert, Clock3 } from "lucide-react";
 
-import { timezoneNote } from "@/components/bookings/booking-list";
+import { timezoneNote } from "@/lib/booking/timezones";
 import { MessageBubble } from "@/components/chat/message-bubble";
 import { Composer } from "@/components/chat/composer";
-import { OfferCard } from "@/components/chat/offer-card";
-import { OfferComposer } from "@/components/chat/offer-composer";
 import { ReportControl } from "@/components/chat/report-control";
 import { useChatStream } from "@/components/chat/use-chat-stream";
 import { Empty, Notice, Panel } from "@/components/ui/panel";
 import type { ChatViewerRole } from "@/lib/chat/access";
-import type { ThreadMessage, ThreadOffer, ThreadView } from "@/lib/chat/queries";
-import type { Currency } from "@/lib/regions";
+import type { ThreadMessage, ThreadView } from "@/lib/chat/queries";
 
 /**
  * One conversation, live.
@@ -56,41 +53,13 @@ export type ThreadProps = {
   otherName: string;
   timezone: string;
   messages: ThreadMessage[];
-  offers: ThreadOffer[];
   /** ISO UTC from the server. Every relative label is computed against this. */
   serverNow: string;
   /** False for an admin, and for anyone the consent gate has closed. */
   canPost: boolean;
   /** Rendered above the composer when canPost is false. */
   postRefusal?: { title: string; body: string } | null;
-  /** True for the teacher on a custom-request thread. Shows the offer composer. */
-  canOffer: boolean;
-  gigOptions: { id: string; title: string; durationMinutes: number }[];
-  /**
-   * What the offer composer needs and a thread does not otherwise know.
-   *
-   * NOT in the S6 contract's ThreadProps, and added here as an OPTIONAL field
-   * rather than a required one so every call site the contract describes still
-   * type-checks. The contract gives the thread `canOffer` and `gigOptions` but
-   * no currency, and an offer must be priced in the currency frozen onto the
-   * student's own request rather than in whatever the teacher happens to be
-   * browsing in. The page has that (on `customRequest.budgetCurrency`) and the
-   * thread does not, so the page hands it down. When it is absent the composer
-   * is simply not offered, which is the right failure: a teacher cannot quote a
-   * price in a currency nobody has established.
-   */
-  offerContext?: {
-    currency: Currency;
-    teacherTimezone: string;
-    studentTimezone: string;
-    prefill?: { sessionsCount?: number; durationMinutes?: number; subject?: string };
-  } | null;
 };
-
-/** One entry on the timeline: a message or an offer, sorted together. */
-type Entry =
-  | { kind: "message"; at: number; message: ThreadMessage }
-  | { kind: "offer"; at: number; offer: ThreadOffer };
 
 /** How close to the bottom still counts as "reading the latest", in pixels. */
 const STICK_THRESHOLD = 120;
@@ -104,17 +73,13 @@ export function Thread({
   otherName,
   timezone,
   messages,
-  offers,
   serverNow,
   canPost,
   postRefusal,
-  canOffer,
-  gigOptions,
-  offerContext,
 }: ThreadProps) {
   const router = useRouter();
 
-  const [view, setView] = useState({ messages, offers, serverNow });
+  const [view, setView] = useState({ messages, serverNow });
   const [seed, setSeed] = useState(serverNow);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [newBelow, setNewBelow] = useState(false);
@@ -125,13 +90,13 @@ export function Thread({
      prop, and it costs no extra render pass. */
   if (seed !== serverNow) {
     setSeed(serverNow);
-    setView({ messages, offers, serverNow });
+    setView({ messages, serverNow });
     setLoadError(null);
   }
 
   const log = useRef<HTMLDivElement>(null);
   const stuckToBottom = useRef(true);
-  const messageCount = view.messages.length + view.offers.length;
+  const messageCount = view.messages.length;
   const lastCount = useRef(messageCount);
 
   const refresh = useCallback(async () => {
@@ -147,7 +112,7 @@ export function Thread({
       }
       const next = (await response.json()) as ThreadView;
       setLoadError(null);
-      setView({ messages: next.messages, offers: next.offers, serverNow: next.serverNow });
+      setView({ messages: next.messages, serverNow: next.serverNow });
     } catch {
       /* Offline, or the tab is being closed. The poll inside the hook is still
          running, so the next attempt heals it without anything else happening. */
@@ -217,9 +182,6 @@ export function Thread({
     }
   }, [messageCount]);
 
-  const entries = timeline(view.messages, view.offers);
-  const now = Date.parse(view.serverNow);
-
   return (
     <div className="grid gap-6">
       <Panel title={otherName}>
@@ -252,7 +214,7 @@ export function Thread({
                is what makes the region reachable by keyboard at all. */
             className="max-h-[min(60vh,34rem)] overflow-y-auto overscroll-contain rounded-xl focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-100"
           >
-            {entries.length === 0 ? (
+            {view.messages.length === 0 ? (
               <Empty>
                 {role === "teacher"
                   ? "Nothing here yet. Say hello and ask what they would like help with."
@@ -260,36 +222,23 @@ export function Thread({
               </Empty>
             ) : (
               <ul className="grid gap-4 pr-1">
-                {entries.map((entry) =>
-                  entry.kind === "message" ? (
-                    <MessageBubble
-                      key={`m-${entry.message.id}`}
-                      message={entry.message}
-                      timezone={timezone}
-                      serverNow={view.serverNow}
-                      role={role}
-                      action={
-                        /* Reportable only when it came from somebody else.
-                           Reporting your own message is not a thing, and the
-                           control would only be in the way. */
-                        entry.message.mine || entry.message.senderRole === "system" ? null : (
-                          <ReportControl targetType="message" messageId={entry.message.id} />
-                        )
-                      }
-                    />
-                  ) : (
-                    <li key={`o-${entry.offer.id}`}>
-                      <OfferCard
-                        offer={entry.offer}
-                        role={role}
-                        timezone={timezone}
-                        serverNow={view.serverNow}
-                        canRespond={canRespondTo(entry.offer, role, now)}
-                        canWithdraw={role === "teacher" && entry.offer.status === "sent"}
-                      />
-                    </li>
-                  ),
-                )}
+                {view.messages.map((message) => (
+                  <MessageBubble
+                    key={message.id}
+                    message={message}
+                    timezone={timezone}
+                    serverNow={view.serverNow}
+                    role={role}
+                    action={
+                      /* Reportable only when it came from somebody else.
+                         Reporting your own message is not a thing, and the
+                         control would only be in the way. */
+                      message.mine || message.senderRole === "system" ? null : (
+                        <ReportControl targetType="message" messageId={message.id} />
+                      )
+                    }
+                  />
+                ))}
               </ul>
             )}
           </div>
@@ -347,46 +296,11 @@ export function Thread({
           )}
         </div>
       </Panel>
-
-      {/* Offered only when the page could establish a currency for it. See the
-          note on `offerContext` above.
-
-          Rendered bare rather than inside a Panel: `OfferComposer` supplies its
-          own, for the form and for the "publish a lesson first" state alike.
-          Wrapping it produced a bordered card with a shadow inside an identical
-          one, four rem of padding a side, under two stacked headings reading
-          "Send a plan" and then "Send a custom plan". */}
-      {canOffer && offerContext ? (
-        <OfferComposer
-          conversationId={conversationId}
-          teacherTimezone={offerContext.teacherTimezone}
-          studentTimezone={offerContext.studentTimezone}
-          currency={offerContext.currency}
-          gigs={gigOptions}
-          prefill={offerContext.prefill}
-        />
-      ) : null}
     </div>
   );
 }
 
 /* ── Small pieces, local to this component ──────────────────────────────── */
-
-/** Messages and offers as one list, oldest first. */
-function timeline(messages: ThreadMessage[], offers: ThreadOffer[]): Entry[] {
-  const entries: Entry[] = [
-    ...messages.map<Entry>((message) => ({
-      kind: "message",
-      at: Date.parse(message.createdAt),
-      message,
-    })),
-    ...offers.map<Entry>((offer) => ({ kind: "offer", at: Date.parse(offer.createdAt), offer })),
-  ];
-
-  /* A row whose timestamp will not parse sorts to the top rather than throwing
-     the whole order out with a NaN comparison. */
-  return entries.sort((a, b) => (Number.isFinite(a.at) ? a.at : 0) - (Number.isFinite(b.at) ? b.at : 0));
-}
 
 /** The newest delivered message from the other side, or null. */
 function newestIncomingId(messages: ThreadMessage[]): string | null {
@@ -395,13 +309,4 @@ function newestIncomingId(messages: ThreadMessage[]): string | null {
     if (!message.mine && !message.blocked && message.senderRole !== "system") return message.id;
   }
   return null;
-}
-
-/** A student may accept or decline only a live offer that has not run out. */
-function canRespondTo(offer: ThreadOffer, role: ChatViewerRole, now: number): boolean {
-  if (role !== "student" || offer.status !== "sent") return false;
-  if (!offer.expiresAt) return true;
-
-  const expires = Date.parse(offer.expiresAt);
-  return !Number.isFinite(expires) || expires > now;
 }
