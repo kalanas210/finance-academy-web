@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import { journey } from "@/lib/content";
 import { Arrow, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -22,17 +21,20 @@ export function Journey() {
     return () => clearInterval(interval);
   }, [isHovered]);
 
-  // Sync scroll position when active index changes
+  // Sync scroll position when active index changes. Every real card,
+  // including the first and last, has a genuine neighbour on both sides
+  // (see the wrap-around clones below), so this always has room to
+  // fully centre whichever one is active - no edge case, no clamping.
   useEffect(() => {
     if (scrollRef.current && cardRefs.current[active]) {
       const container = scrollRef.current;
       const card = cardRefs.current[active];
-      
+
       // Calculate position to center the active card
       const containerWidth = container.clientWidth;
       const cardWidth = card.clientWidth;
       const scrollPosition = card.offsetLeft - (containerWidth / 2) + (cardWidth / 2);
-      
+
       container.scrollTo({
         left: scrollPosition,
         behavior: "smooth"
@@ -42,6 +44,19 @@ export function Journey() {
 
   const handleNext = () => setActive((p) => (p + 1) % journey.length);
   const handlePrev = () => setActive((p) => (p - 1 + journey.length) % journey.length);
+
+  /* The steps loop (there is no real "first" or "last" - step 6 is followed
+     by step 1 again), so the row itself should read that way: step 6's own
+     clone sits to the left of step 1, and step 1's own clone sits to the
+     right of step 6. Without this, centring step 1 or step 6 would need
+     blank space on one side (nothing to centre against), which is exactly
+     the broken-looking gap this replaced. Clicking a clone jumps straight to
+     the real card it stands in for. */
+  const displayCards = [
+    { ...journey[journey.length - 1], key: "clone-start", logicalIndex: journey.length - 1, isClone: true },
+    ...journey.map((s, i) => ({ ...s, key: s.step, logicalIndex: i, isClone: false })),
+    { ...journey[0], key: "clone-end", logicalIndex: 0, isClone: true },
+  ];
 
   return (
     <section className="relative overflow-hidden bg-canvas py-20 lg:py-28">
@@ -89,18 +104,20 @@ export function Journey() {
               ref={scrollRef}
               className="flex gap-4 sm:gap-6 overflow-x-auto no-scrollbar snap-x snap-mandatory py-4 lg:py-8 -mx-4 px-4 sm:-mx-8 sm:px-8 lg:mx-0 lg:px-0"
             >
-              {journey.map((s, i) => {
-                const isActive = i === active;
+              {displayCards.map((s) => {
+                const isActive = !s.isClone && s.logicalIndex === active;
                 return (
                   <div
-                    key={s.step}
-                    ref={(el) => { cardRefs.current[i] = el; }}
-                    onClick={() => setActive(i)}
+                    key={s.key}
+                    ref={(el) => { if (!s.isClone) cardRefs.current[s.logicalIndex] = el; }}
+                    onClick={() => setActive(s.logicalIndex)}
+                    aria-hidden={s.isClone || undefined}
                     className={cn(
-                      "snap-center shrink-0 w-[85vw] sm:w-[320px] lg:w-[340px] rounded-3xl p-6 sm:p-8 transition-all duration-500 cursor-pointer border select-none",
-                      isActive 
-                        ? "bg-white/95 backdrop-blur-xl border-white/80 shadow-[var(--shadow-lift)] scale-100" 
-                        : "bg-white/40 backdrop-blur-md border-white/30 shadow-[var(--shadow-card)] scale-[0.98] opacity-60 hover:opacity-100"
+                      "snap-center shrink-0 w-[85vw] sm:w-[320px] lg:w-[340px] rounded-3xl p-6 sm:p-8 cursor-pointer border select-none",
+                      "transition-[transform,background-color,border-color,box-shadow,opacity] duration-500 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)]",
+                      isActive
+                        ? "-translate-y-2.5 scale-[1.06] bg-white/95 backdrop-blur-xl border-white/80 shadow-[var(--shadow-lift)]"
+                        : "translate-y-0 scale-[0.96] bg-white/40 backdrop-blur-md border-white/30 shadow-[var(--shadow-card)] opacity-60 hover:opacity-100"
                     )}
                   >
                     <div className={cn(

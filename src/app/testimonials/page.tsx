@@ -150,10 +150,11 @@ export default function TestimonialsPage() {
                 eyebrow="Share your experience"
                 title={
                   <>
-                    Have you attended a <span className="text-brand-600">coaching session</span>?
+                    Student, parent or <span className="text-brand-600">teacher</span> - we would
+                    love to hear from you
                   </>
                 }
-                copy="Your feedback helps improve the learning experience and supports other students who are considering professional coaching."
+                copy="Whether you have taken sessions, supported your child through them, or taught on Lemon Learning yourself, your feedback helps other families and teachers considering us."
               />
               <Reveal delay={0.08}>
                 <p className="mt-6 rounded-2xl border border-line bg-white p-5 text-[0.875rem] leading-relaxed text-ink-500">

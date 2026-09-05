@@ -13,10 +13,40 @@ const DISPLAY_OPTIONS = [
   "Keep me anonymous",
 ];
 
+type Role = "student" | "parent" | "teacher";
+
+/** Per-role copy for the two fields that mean something different depending
+    on who is writing: a parent isn't naming their own course, and a teacher
+    isn't naming a university. Rating, the testimonial itself, display
+    preference and consent stay identical for all three - the experience
+    being shared differs, not how it's collected. */
+const ROLE_COPY: Record<
+  Role,
+  { courseLabel: string; coursePlaceholder: string; showQualification: boolean }
+> = {
+  student: {
+    courseLabel: "Course or subject",
+    coursePlaceholder: "CIMA Management Level",
+    showQualification: true,
+  },
+  parent: {
+    courseLabel: "Your child's course or subject",
+    coursePlaceholder: "NCEA Level 2 Accounting",
+    showQualification: false,
+  },
+  teacher: {
+    courseLabel: "Subjects you teach",
+    coursePlaceholder: "CIMA, A-Level Economics",
+    showQualification: false,
+  },
+};
+
 export function TestimonialForm() {
+  const [role, setRole] = useState<Role>("student");
   const [rating, setRating] = useState(5);
   const [hover, setHover] = useState<number | null>(null);
   const [sent, setSent] = useState(false);
+  const roleCopy = ROLE_COPY[role];
 
   if (sent) {
     return (
@@ -41,6 +71,18 @@ export function TestimonialForm() {
       }}
       className="grid gap-5 rounded-2xl border border-line bg-white p-6 shadow-[var(--shadow-card)] sm:grid-cols-2 sm:p-8"
     >
+      <Field className="sm:col-span-2" label="I am a" htmlFor="t-role">
+        <Select
+          id="t-role"
+          value={role}
+          onChange={(e) => setRole(e.target.value as Role)}
+        >
+          <option value="student">Student</option>
+          <option value="parent">Parent or guardian</option>
+          <option value="teacher">Teacher</option>
+        </Select>
+      </Field>
+
       <Field label="Your name" htmlFor="t-name" required>
         <TextInput id="t-name" required placeholder="Amaya Fernando" />
       </Field>
@@ -54,13 +96,15 @@ export function TestimonialForm() {
         </Select>
       </Field>
 
-      <Field label="Course or subject" htmlFor="t-course" required>
-        <TextInput id="t-course" required placeholder="CIMA Management Level" />
+      <Field label={roleCopy.courseLabel} htmlFor="t-course" required>
+        <TextInput id="t-course" required placeholder={roleCopy.coursePlaceholder} />
       </Field>
 
-      <Field label="University or qualification" htmlFor="t-uni">
-        <TextInput id="t-uni" placeholder="University of Auckland" />
-      </Field>
+      {roleCopy.showQualification ? (
+        <Field label="University or qualification" htmlFor="t-uni">
+          <TextInput id="t-uni" placeholder="University of Auckland" />
+        </Field>
+      ) : null}
 
       <div className="sm:col-span-2">
         <span className="mb-2 block text-[0.8rem] font-semibold text-ink-700">Your rating</span>

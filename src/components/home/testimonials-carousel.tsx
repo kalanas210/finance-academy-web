@@ -3,11 +3,12 @@
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, ArrowRight, Quote, Star } from "lucide-react";
+import { BadgeCheck, Quote, Star } from "lucide-react";
 import { testimonials } from "@/lib/content";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { Reveal } from "@/components/ui/reveal";
 import { Arrow, ButtonLink } from "@/components/ui/button";
+import { Pill } from "@/components/ui/panel";
 import { cn } from "@/lib/utils";
 
 function usePerView() {
@@ -48,7 +49,7 @@ export function TestimonialsCarousel() {
 
   useEffect(() => {
     if (paused || reduce || stopped) return;
-    const t = window.setInterval(next, 5200);
+    const t = window.setInterval(next, 3000);
     return () => window.clearInterval(t);
   }, [paused, next, reduce, stopped]);
 
@@ -69,17 +70,9 @@ export function TestimonialsCarousel() {
           />
 
           <Reveal delay={0.1}>
-            <div className="flex items-center gap-3">
-              <CarouselButton onClick={prev} label="Previous testimonial">
-                <ArrowLeft className="size-4" />
-              </CarouselButton>
-              <CarouselButton onClick={next} label="Next testimonial">
-                <ArrowRight className="size-4" />
-              </CarouselButton>
-              <ButtonLink href="/testimonials" variant="outline" size="md" className="ml-2">
-                Read all <Arrow />
-              </ButtonLink>
-            </div>
+            <ButtonLink href="/testimonials" variant="outline" size="md">
+              Read all <Arrow />
+            </ButtonLink>
           </Reveal>
         </div>
 
@@ -114,7 +107,7 @@ export function TestimonialsCarousel() {
           <motion.div
             className="-mx-2.5 flex touch-pan-y"
             animate={{ x: `-${index * (100 / perView)}%` }}
-            transition={{ duration: reduce ? 0 : 0.65, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: reduce ? 0 : 0.45, ease: [0.16, 1, 0.3, 1] }}
           >
             {testimonials.map((t) => (
               /* Widths come from classes, not an inline style, so the server
@@ -131,6 +124,17 @@ export function TestimonialsCarousel() {
                   </div>
 
                   <h3 className="mt-5 text-[1.1rem] leading-snug">{t.quote}</h3>
+
+                  {/* Drawn from the testimonial's own `tags`, not an invented
+                      achievement claim - the same subject/level labels this
+                      person is filed under everywhere else on the site. */}
+                  <div className="mt-3">
+                    <Pill tone="warn">
+                      <BadgeCheck className="size-3.5" />
+                      {t.tags.join(" · ")}
+                    </Pill>
+                  </div>
+
                   <p className="mt-4 flex-1 text-[0.9375rem] leading-relaxed text-ink-500">
                     {t.body}
                   </p>
@@ -185,26 +189,5 @@ export function TestimonialsCarousel() {
         </div>
       </div>
     </section>
-  );
-}
-
-function CarouselButton({
-  onClick,
-  label,
-  children,
-}: {
-  onClick: () => void;
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      className="grid size-12 place-items-center rounded-full border border-line-strong bg-white text-ink-700 transition hover:-translate-y-0.5 hover:border-brand-400 hover:text-brand-700 hover:shadow-[var(--shadow-card)]"
-    >
-      {children}
-    </button>
   );
 }
