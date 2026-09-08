@@ -1639,6 +1639,233 @@ Whereby/PayHere/PayPal-era deploy); and a decision on whether any of the
 open questions OQ1-OQ11 need the client's explicit sign-off before this goes
 live, versus shipping on the stated defaults.
 
+## What S13 built, and what it constrains
+
+A separate admin panel. Not a section of the site with a flag in front of it: a
+second application, with its own identity table, its own Better Auth instance,
+its own session cookie, its own root layout and its own front door. An
+administrator password cannot sign anybody in to the public site, and a student
+or teacher session cannot open the panel, and neither of those is a check
+somebody can forget to write - each instance looks a token up in a table the
+other one never reads. Same branch, `pivot-v2-admin-booking`.
+
+The ask was one sentence from the client: a separate dashboard, admin only, and
+admin credentials must not work on the main site. What made it a session rather
+than an afternoon is that `user.is_admin` had reached into eleven foreign keys
+and two of them could not be re-pointed at all.
+
+- **`admin_users` / `admin_sessions` / `admin_accounts` / `admin_verifications`
+  are a second, complete set of the Better Auth four**, mapped in
+  `src/lib/admin-auth.ts` by remapping the adapter's `schema` keys (which must
+  stay `user`/`session`/`account`/`verification` - the SQL table names come from
+  the `pgTable()` calls, so the plural names are free). That table mapping is
+  half of the isolation. The other half is `advanced.cookiePrefix`, and it is
+  **not optional**: better-auth's own JSDoc claims the prefix defaults to
+  `appName` and the code is `options.advanced?.cookiePrefix || "better-auth"`,
+  so two instances left alone would both write `better-auth.session_token` at
+  path `/` and the last sign-in would silently end the other session. Both
+  prefixes live in `src/lib/auth-cookies.ts`, which is deliberately a plain
+  module with no `server-only`, no database and no better-auth import, because
+  `src/proxy.ts` reads it on every matched request. **Never add a cookie prefix
+  to the PUBLIC instance** - it has never had one, and adding it would sign out
+  every student and teacher at once.
+- **No HTTP route handler is mounted for the admin instance.** `basePath` is set
+  to `/api/admin-auth` so the instance's own URL building is coherent, and
+  nothing serves it: the path answers 404. The public instance mounts a handler
+  because the site header asks it for a session over HTTP; nothing in the panel
+  does. Mounting one anyway would publish sign-in, forget-password and
+  update-user against administrator accounts to the open internet in exchange for
+  nothing, and better-auth's own rate limiter is per-process and in memory.
+  Sign-in and sign-out are Server Actions calling `adminAuth.api.*` in process,
+  which is what `nextCookies()` exists for. `emailAndPassword.disableSignUp` is
+  on as well, so there is no request anywhere that can mint an administrator.
+- **`requireAdmin` is in `src/lib/admin-session.ts` now, and the one in
+  `src/lib/session.ts` is gone with a comment in its place saying why.** The old
+  one was `requireUser()` plus `user.isAdmin`, which meant the whole panel hung
+  off a boolean on a public account. A helper in that module reads the PUBLIC
+  session, so an admin gate written there is the door this session closed. The
+  new one also refuses a session whose `admin_users.status` is not `active`,
+  which is belt to the braces of disabling deleting the sessions - a session
+  issued a moment before an account was turned off must not survive on its own
+  expiry.
+- **The app moved into route groups, and that was forced rather than chosen.**
+  App Router allows two root layouts only when the app root itself has no
+  `layout.tsx` and no `page.tsx`, so the public tree is now `src/app/(site)/`
+  and the panel is `src/app/(admin)/`, with `globals.css`, `icon.svg`,
+  `robots.ts`, `sitemap.ts` and `api/` left at the true root where both groups
+  inherit them. Route groups are URL-transparent: `/about` is still `/about` and
+  `/admin/teachers` is still `/admin/teachers`, which is why **not one of the 33
+  `revalidatePath("/admin/...")` calls needed touching**, and why the Google
+  OAuth redirect URI registered in Google Cloud Console is still correct. The
+  visible cost is that moving between the two groups is a full page load; they
+  are two applications wearing one design system, so that is the honest
+  behaviour.
+- **The panel's root layout renders no SiteHeader, and that is a security
+  decision as much as a visual one.** `SiteHeader` is a client component that
+  fetches `/api/auth/get-session` on every navigation and polls
+  `/api/chat/unread`, both against the PUBLIC instance. Rendering it inside the
+  panel would have an administrator's screen asking the student session endpoint
+  who they are and painting a public avatar over an admin page. The `/admin`
+  entry in its `SIGNED_IN_PREFIXES` array is gone for the same reason. The old
+  `pt-[96px] lg:pt-[116px]` offsets on the admin pages existed only to clear that
+  fixed header and went with it.
+- **`/admin/login` sits in its own route group beside the gate, not behind it.**
+  `(admin)/admin/(auth)/login` and `(admin)/admin/(panel)/*` - the grouping does
+  not appear in the URL and exists only to say which pages are behind the gate
+  and which one is the door. `src/proxy.ts` lets that one path through by name,
+  branches on the prefix for everything else, and bounces an admin to
+  `/admin/login` rather than to `/login`, which is a page that by design refuses
+  their credentials. Before this it checked one cookie name for both prefixes,
+  which meant an ordinary student's cookie satisfied the proxy for `/admin`.
+- **Nine foreign keys were re-pointed and two could not be.**
+  `teacher_profiles.verified_by`, three `reviewed_by` columns,
+  `reports.handled_by`, `payout_batches.paid_by`, `order_sessions.created_by`
+  and `.cancelled_by`, and `google_calendar_connections.connected_by` now
+  reference `admin_users.id`. `audit_log.actor_id` and
+  `teacher_application_events.actor_id` are POLYMORPHIC in practice - one
+  nullable column holding an administrator's id, a student's or teacher's id, or
+  nothing at all when a webhook wrote the row - so their foreign keys were
+  dropped and an `actor_kind` discriminator added beside them. This is the single
+  most consequential thing in the session and it is not visible from the column
+  names: re-pointing either one would have orphaned every non-admin row, and
+  leaving either pointed at `user` would have made every new admin write raise a
+  foreign-key violation. `reports.handled_by` would have failed loudly inside a
+  transaction; `audit_log` would have failed SILENTLY, because `audit()` catches
+  and only logs - and `/privacy` promises on a public page that every admin
+  opening a conversation is recorded.
+- **`AuditInput.actorId` became `actor: { kind, id } | null`, and the type noise
+  is the point.** A default would have been worse than the churn: an admin
+  decision filed as a student action is a wrong answer to the only question that
+  table exists to answer. Every one of the ~30 call sites was read and decided
+  individually. New actions: `admin.signed_in`, `admin.signed_out`,
+  `admin.created`, `admin.disabled`, `admin.enabled`, `admin.password_changed`.
+- **`drizzle/0013_damp_selene.sql` carries hand-written data statements, which no
+  migration in this repo had done before.** Structure and data could not be
+  separated here: the nine re-pointed keys would reject every historical row
+  unless the administrators they name already existed in `admin_users`, and
+  `actor_kind` could only be worked out while `user.is_admin` still said who was
+  an administrator. Splitting it into "generate, then remember to run a script"
+  would have made a half-applied deploy the default outcome. So the file adopts
+  every pre-S13 administrator into `admin_users` **keeping their id string
+  exactly**, which is what lets every historical `verified_by` / `handled_by` /
+  `actor_id` row stay valid without a single UPDATE touching it, and then
+  backfills the discriminator. Applied against the live dev database it adopted
+  3 administrators and stamped 11 `admin` / 34 `user` rows on `audit_log` and
+  4 / 5 on `teacher_application_events`, matching what was predicted from
+  `is_admin` beforehand. **No password comes across**: an adopted administrator
+  has no `admin_accounts` row at all and cannot sign in until somebody runs
+  `npm run admin -- password --email ...`. That is the whole point, in the
+  direction nobody asks about - the public password must not open the panel
+  either.
+- **`user.is_admin` is kept, not dropped, and nothing reads it.** It is the only
+  record of who was an administrator before the split, and it was the input to
+  the backfill. It is no longer declared to Better Auth, so it is not even on the
+  public session type, which is what made the compiler produce the migration
+  checklist: 81 errors, each one a real call site. `src/lib/user-queries.ts` no
+  longer selects it either, because a column sitting in a row type is an
+  invitation to paint a badge with it. Re-adding a read of it would quietly
+  recreate the door.
+- **Chat oversight needed no admin identity at all, which was the one pleasant
+  surprise.** Every branch in `src/lib/chat/**` turns on a boolean, never on an
+  id, and `admin-queries.ts`'s sentinel observer `{ id: "", isAdmin: true }`
+  deliberately matches no row anywhere - which is more true now, not less. The
+  `Pick<AuthUser, "id" | "isAdmin">` signatures became `ChatViewer` / `ChatAuthor`
+  in `src/lib/chat/access.ts`, and public callers pass `asViewer(user)`. The two
+  `redirect("/admin/conversations/...")` branches on the participant pages are
+  deleted: a public session can no longer produce the role that fired them, and
+  what they enforced is now structural.
+- **Two display joins had to learn the polymorphism**, and both would have failed
+  quietly rather than loudly. `teacher-queries.ts`'s application timeline and
+  `chat/admin-queries.ts`'s report transition history both resolved an actor id
+  to `user.name` through a LEFT JOIN, so an administrator's name would simply
+  have gone blank on records whose entire purpose is answering who decided and
+  when. Both now join both tables. They took slightly different shapes -
+  `admin-queries.ts` narrows by `actor_kind`, `teacher-queries.ts` does not - and
+  the comments in each say so and point at the other, deliberately, because
+  making one match the other would be a change with no defect behind it.
+- **`/admin/staff` and `scripts/admin-account.ts` exist because otherwise nobody
+  could get in.** Before this, an administrator was made with a hand-written
+  `UPDATE "user" SET is_admin = true`, documented nowhere but this file, and
+  `/admin/users` literally printed "Admin accounts are managed directly". The CLI
+  is the bootstrap and the recovery path - the first administrator cannot be
+  created from inside the panel, because opening the panel needs one - and the
+  screen is everything after that: add a colleague (password generated
+  server-side and shown once, because there is no email delivery path for an
+  invite and an admin inventing one in a form field is worse), disable and
+  re-enable, change your own password. Disabling deletes that administrator's
+  sessions and never deletes their row; nine foreign keys point at it and the
+  reason those columns exist is answering who did what. It refuses to disable the
+  last active administrator, and refuses to disable you.
+- **`docker-compose.yml`'s db service publishes
+  `127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432` now.** Unrelated to auth, found
+  because this machine runs two native PostgreSQL installs of its own on 5432 and
+  5433 and the container could not bind its port. The default is the old value,
+  so the VPS and a fresh clone are unchanged; a machine that needs a different
+  one sets `POSTGRES_HOST_PORT` in a gitignored `.env` beside the compose file
+  and makes `DATABASE_URL` agree. **The image stays `postgres:16`**: the
+  `lemon-pgdata` volume was initialised by 16, and PostgreSQL refuses to start on
+  a data directory written by a different major version, so bumping that line is
+  a dump-and-restore rather than an edit.
+
+**Two locked decisions are now out of date, flagged rather than rewritten**, per
+this file's own rule that a locked decision must never be contradicted silently.
+The `### Roles` block says "An `admin` role gates `/admin`", which is no longer
+how it works - there is no admin role on a public account any more. The
+`### Admin panel (/admin)` block still describes gig moderation, sessions with a
+recording player and a hold toggle, all of which S12 removed, and it now also
+under-describes the panel by omitting `/admin/staff` and its own sign-in. Both
+need the client's word before being rewritten.
+
+Independently re-verified by me, live, not just via typecheck/lint/build (clean:
+0 errors, 5 pre-existing warnings in untouched home/marketing files, down from 8;
+the built route table carries `/admin/login` and `/admin/staff` and every other
+`/admin` URL unchanged): signed out, `/admin` bounced to `/admin/login?next=`;
+with a live PUBLIC session belonging to `admin@lemonlearning.local` - the very
+account whose `is_admin` is still true in the database - `/admin` bounced to the
+same place, and that session's user object came back from
+`/api/auth/get-session` with no `isAdmin` property on it at all; the
+administrator password was refused by the public instance over HTTP
+(`POST /api/auth/sign-in/email` -> 401 `INVALID_EMAIL_OR_PASSWORD`) and
+`POST /api/admin-auth/sign-in/email` answered 404; signing in on `/admin/login`
+opened the dashboard and wrote both an `admin_sessions` row expiring in eight
+hours and an `admin.signed_in` audit row with `actor_kind = 'admin'`; all ten
+panel pages answered 200 with their own `<h1>`; `/admin/staff` created a real
+administrator (an `admin_users` row, an `admin_accounts` credential row with
+`issuer = 'local:credential'`, an `admin.created` audit row, `created_by` set to
+the acting admin), then disabled it, which deleted its session row and wrote
+`admin.disabled`; signing out cleared `admin_sessions` and left all 22 public
+sessions untouched, and `/account` still answered 200 through it; `robots.txt`
+disallows `/admin` and `/account`; the account page no longer offers the
+"Administrator" role tile; and every public route - `/`, `/courses`,
+`/teachers`, `/about`, `/contact`, `/teach`, `/privacy`, `/nz`, `/lk`,
+`/account`, `/teacher`, `/login`, `/signup`, `/robots.txt`, `/sitemap.xml` -
+answered correctly after the route-group move. Re-verified again after the
+compose port change: 29 tables, the three administrators and the backfilled
+`actor_kind` counts all intact, and admin sign-in working on the new port. All
+test data cleaned up after.
+
+Four things S13 leaves for the client:
+
+- **Two of the three adopted administrators have no password yet** and therefore
+  cannot sign in. `/admin/staff` says so on each row, with the command. Decide
+  who should actually have access before go-live and give only those accounts a
+  password; the rest can simply be disabled.
+- **`ADMIN_BETTER_AUTH_SECRET` is optional and currently unset**, so both
+  instances share `BETTER_AUTH_SECRET`. That is safe - the cookies have different
+  names and the tokens live in different tables - but a separate one is strictly
+  stronger, because then a leaked public secret cannot even produce a
+  well-signed admin cookie and rotating one does not sign the other out.
+- **The panel is subdomain-ready but not on a subdomain.** Every URL is still
+  `/admin/...`, which is what kept the Google callback and 33 revalidate paths
+  working. `LAUNCH.md` carries the commented Caddy block if the client wants
+  `admin.<domain>` later; note a session cookie is host-scoped, so signing in on
+  one hostname is not signing in on the other.
+- **The three pre-split `user.is_admin = true` values are still true**, kept as
+  the historical record. Nothing reads them. If the client would rather the
+  column were zeroed once the migration is safely behind them, that is one
+  UPDATE, and it should happen only after nobody needs to ask who used to be an
+  administrator.
+
 ## Local development
 
 ```bash

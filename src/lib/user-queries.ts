@@ -12,6 +12,17 @@ import { user as userTable, type User } from "@/lib/db/schema";
  * way that file is split from `teacher-actions.ts`: this module never writes
  * a row, so a `"use server"` action file gaining an unrelated network
  * endpoint is not a risk anyone has to reason about here.
+ *
+ * `isAdmin` is deliberately NOT in the projection. S13 moved administrators
+ * into `admin_users`, so the surviving `user.is_admin` column answers a
+ * question nobody is allowed to ask any more, and this is the one query that
+ * fed it to a screen. The alternative - leaving it selected on the grounds
+ * that it is only data, and that the page has stopped rendering it - is what
+ * lets it come back: a column sitting in a row type is an invitation, and the
+ * next person adding a badge to /admin/users would find a ready-made
+ * `row.isAdmin` that reads true for a handful of pre-migration students and
+ * nobody who can actually open the panel. Administrators are listed at
+ * /admin/staff, off `adminStaff()` in `admin-staff-queries.ts`.
  */
 
 export type AdminUserRow = Pick<
@@ -24,7 +35,6 @@ export type AdminUserRow = Pick<
   | "suspendedReason"
   | "isStudent"
   | "isTeacher"
-  | "isAdmin"
   | "region"
   | "consentStatus"
   | "createdAt"
@@ -55,7 +65,6 @@ export async function searchUsers(input: { q?: string; limit?: number } = {}): P
       suspendedReason: userTable.suspendedReason,
       isStudent: userTable.isStudent,
       isTeacher: userTable.isTeacher,
-      isAdmin: userTable.isAdmin,
       region: userTable.region,
       consentStatus: userTable.consentStatus,
       createdAt: userTable.createdAt,

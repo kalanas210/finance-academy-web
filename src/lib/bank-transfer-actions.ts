@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { audit } from "@/lib/audit";
 import { requireDb } from "@/lib/db";
 import { bankTransferSlips, orders } from "@/lib/db/schema";
-import { requireAdmin } from "@/lib/session";
+import { requireAdmin } from "@/lib/admin-session";
 import { isUuid } from "@/lib/teacher-queries";
 
 /**
@@ -122,7 +122,7 @@ export async function decideSlipAction(_prev: ActionState, form: FormData): Prom
   }
 
   await audit({
-    actorId: admin.id,
+    actor: { kind: "admin", id: admin.id },
     action: target.action,
     entityType: "order",
     entityId: orderId,

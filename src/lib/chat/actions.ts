@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { ensureConversation } from "@/lib/chat/access";
+import { asViewer, ensureConversation } from "@/lib/chat/access";
 import { sendMessage } from "@/lib/chat/messages";
 import {
   fileReport,
@@ -91,7 +91,13 @@ export async function sendMessageAction(
      a body trimmed to a different length in two places cannot happen. */
   const body = field(form, "body", 10_000);
 
-  const result = await sendMessage({ conversationId, user, body });
+  /* `asViewer`, because this action is reached only through the PUBLIC session
+     and a public account can no longer be an administrator at all: since S13
+     administrators live in `admin_users` with their own Better Auth instance and
+     never hold a `user` row. Writing `isAdmin: false` here is therefore a
+     statement of fact rather than a default, and `sendMessage`'s own admin
+     refusal keeps working for any future caller that is not this one. */
+  const result = await sendMessage({ conversationId, user: asViewer(user), body });
 
   if (!result.ok) return { error: result.refusal.message };
 

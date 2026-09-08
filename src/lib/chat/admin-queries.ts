@@ -8,6 +8,7 @@ import { threadForViewer } from "@/lib/chat/queries";
 import type { ThreadView } from "@/lib/chat/queries";
 import { getDb } from "@/lib/db";
 import {
+  adminUsers,
   auditLog,
   conversations,
   messages,
@@ -23,7 +24,7 @@ import {
   type ReportTarget,
 } from "@/lib/reports";
 import { isUuid } from "@/lib/teacher-queries";
-import type { AuthUser } from "@/lib/auth";
+import type { ChatViewer } from "@/lib/chat/access";
 
 /**
  * Every read the admin oversight screens do.
@@ -304,10 +305,23 @@ export async function reportDetail(id: string): Promise<ReportDetail | null> {
         action: auditLog.action,
         at: auditLog.createdAt,
         detail: auditLog.detail,
-        actorName: userTable.name,
+        /* Two joins and a coalesce, because `audit_log.actor_id` is polymorphic
+           since S13: an id in `admin_users` or an id in `user`, told apart by
+           `actor_kind`, with no foreign key to either. Every transition on this
+           timeline is an admin decision, so the single join to `user` this used
+           to be would now name nobody at all on the one screen whose whole
+           subject is who decided what about a child's report. Each join is
+           narrowed by `actor_kind` as well as by the id: without that, a
+           student and an admin who happened to share an id string would both
+           match and the coalesce would pick whichever it found first. */
+        actorName: sql<string | null>`coalesce(${adminUsers.name}, ${userTable.name})`,
       })
       .from(auditLog)
-      .leftJoin(userTable, eq(userTable.id, auditLog.actorId))
+      .leftJoin(
+        adminUsers,
+        and(eq(adminUsers.id, auditLog.actorId), eq(auditLog.actorKind, "admin")),
+      )
+      .leftJoin(userTable, and(eq(userTable.id, auditLog.actorId), eq(auditLog.actorKind, "user")))
       .where(and(eq(auditLog.entityType, "report"), eq(auditLog.entityId, id)))
       .orderBy(auditLog.createdAt)
       .limit(50),
@@ -509,7 +523,7 @@ export async function searchConversations(input: {
  * the page's own `audit()` call, from the real session, which is where that
  * fact belongs.
  */
-const OBSERVER: Pick<AuthUser, "id" | "isAdmin"> = { id: "", isAdmin: true };
+const OBSERVER: ChatViewer = { id: "", isAdmin: true };
 
 export async function adminConversation(id: string): Promise<ThreadView | null> {
   if (!isUuid(id)) return null;
@@ -541,7 +555,15 @@ export async function auditConversationView(input: {
   via: "oversight" | "api";
 }): Promise<void> {
   await audit({
-    actorId: input.adminId,
+    /* An administrator, and since S13 that means a row in `admin_users` rather
+       than in `user`. The oversight page gets `input.adminId` from
+       `requireAdmin()`, and the API route's own admin branch can no longer fire
+       at all now that a public session cannot be one; either way the id this
+       function is handed is an admin id and nothing else, which is why the kind
+       is fixed here rather than passed in. Filing it as `"user"` would point a
+       safeguarding record at whichever student shares that id in `user`, which
+       is the exact mistake `AuditActor` exists to make hard to write. */
+    actor: { kind: "admin", id: input.adminId },
     action: "conversation.viewed",
     entityType: "conversation",
     entityId: input.thread.conversationId,

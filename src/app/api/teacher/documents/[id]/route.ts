@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getCurrentAdmin } from "@/lib/admin-session";
 import { getCurrentUser } from "@/lib/session";
 import { open } from "@/lib/storage";
 import { documentById } from "@/lib/teacher-queries";
@@ -11,6 +12,18 @@ import { documentById } from "@/lib/teacher-queries";
  * route answers to exactly two people: the teacher who uploaded it, and an
  * admin. Everyone else gets a 404 rather than a 403, so the endpoint does not
  * confirm which document ids exist.
+ *
+ * Since S13 those two people are rows in two different tables, so the route
+ * asks two separate questions rather than one question with a boolean on the
+ * end. An admin is a row in `admin_users` behind its own Better Auth instance
+ * and its own cookie; the teacher is still a row in `user`. The old
+ * `getCurrentUser()` plus `user.isAdmin` pair would now answer null for every
+ * reviewer, and because /admin/teachers/<id> links straight at this route the
+ * verification queue would have shown a dead link where a passport scan
+ * belongs - the reviewer would conclude the upload had failed rather than that
+ * they were not signed in. Neither check can stand in for the other: the
+ * public session cannot prove an administrator any more, and the admin cookie
+ * must never be able to prove that this document is yours.
  *
  * The response headers matter as much as the check:
  *
@@ -26,13 +39,22 @@ import { documentById } from "@/lib/teacher-queries";
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
 
-  const user = await getCurrentUser();
-  if (!user) return new NextResponse(null, { status: 404 });
+  /* Admin session first, public session only when there is no admin one. A
+     reviewer who also holds a teacher account of their own would otherwise pay
+     for a second session lookup per document, and it could not change the
+     answer: the admin door is already open. */
+  const admin = await getCurrentAdmin();
+  const user = admin ? null : await getCurrentUser();
+  if (!admin && !user) return new NextResponse(null, { status: 404 });
 
   const row = await documentById(id);
   if (!row) return new NextResponse(null, { status: 404 });
 
-  const mayView = user.isAdmin || row.ownerUserId === user.id;
+  /* There is no `isAdmin` on either identity now. On the admin it would be a
+     tautology, since holding a session on that instance IS being one; on the
+     teacher it no longer exists at all, which is exactly the property S13 was
+     after - a public account cannot carry admin authority even in principle. */
+  const mayView = admin !== null || (user !== null && row.ownerUserId === user.id);
   if (!mayView) return new NextResponse(null, { status: 404 });
 
   const file = await open("private", row.document.storagePath);

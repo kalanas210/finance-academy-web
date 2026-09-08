@@ -50,7 +50,12 @@ export const auth = betterAuth({
    * Every one is `input: false`: none of them may be set by whoever is posting
    * the signup form. Roles, account status and consent are decided by the
    * server after the age gate has run, and written with Drizzle directly.
-   * Declaring them here is what makes them come back on `getSession()`, which
+   * S13 removed `isAdmin` from this list. Administrators are rows in
+   * `admin_users` now, read by the second instance in src/lib/admin-auth.ts, so
+   * a flag on a public account decides nothing and does not belong on the
+   * public session type at all.
+   *
+   * Declaring these here is what makes them come back on `getSession()`, which
    * is where the booking, chat and lesson gates read them from.
    */
   user: {
@@ -60,7 +65,6 @@ export const auth = betterAuth({
       timezone: { type: "string", required: false, input: false },
       isStudent: { type: "boolean", required: false, input: false },
       isTeacher: { type: "boolean", required: false, input: false },
-      isAdmin: { type: "boolean", required: false, input: false },
       status: { type: "string", required: false, input: false },
       parentName: { type: "string", required: false, input: false },
       parentEmail: { type: "string", required: false, input: false },

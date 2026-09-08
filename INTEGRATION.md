@@ -41,6 +41,29 @@ encryption key this app generates for you; there is no per-lesson webhook to
 register, because nothing calls back into this app - scheduling and
 cancelling are the only two writes, both made when an admin acts.
 
+**S13 note:** "an admin" below means an ADMINISTRATOR ACCOUNT, signed in at
+`/admin/login`, and no longer a public account with a flag on it.
+Administrators were moved out of the public `user` table into their own table
+behind a second Better Auth instance, so an administrator password signs
+nobody in to the main site and a student's session cannot reach
+`/admin/settings/google` at all - each instance looks a token up in a table
+the other never reads. The first administrator is created from a terminal
+(`npm run admin -- create --email ... --name "..."`, `LAUNCH.md` sections 7.5
+and 7.6); every one after that is added from `/admin/staff`. If nobody has
+run that command yet on the deployment you are configuring, do it before
+step 4 below, because there is otherwise nobody who can open the settings
+page.
+
+**The OAuth redirect URI is unchanged by that, and needs no re-registering.**
+It is still `${NEXT_PUBLIC_SITE_URL}/api/admin/google/callback`, exactly as in
+step 1.4 below. The panel's PAGES moved into a route group, which is
+URL-transparent, and both Google routes deliberately did not move with them:
+that string is typed by hand into the Google Cloud Console and compared there
+character for character, so moving the route would have meant
+`redirect_uri_mismatch` on every reconnect until somebody edited a console
+this repository cannot reach. A connection made before S13 keeps working, and
+a Google Cloud project set up before S13 needs no edit.
+
 ### 1. Create the OAuth client
 
 1. Open <https://console.cloud.google.com>, in the project that should own the
@@ -78,10 +101,14 @@ Restart the app. Environment variables are read at boot.
 
 ### 4. Connect the account
 
-1. Sign in as an admin and open **Admin → Google Calendar**
+1. Sign in to the admin panel at `/admin/login`, with an administrator
+   account (see the S13 note above - a public account, however senior the
+   person, will not do it), and open **Admin → Google Calendar**
    (`/admin/settings/google`).
 2. Click **Connect Google Calendar** and approve the consent screen with the
-   Google account whose calendar should host every lesson event.
+   Google account whose calendar should host every lesson event. The
+   connection is recorded against the administrator who made it, which is why
+   it has to be a real one rather than a shared login.
 3. The settings page should now read "Connected as `<that account's email>`".
 
 ### 5. Test it
@@ -381,8 +408,19 @@ No keys needed for any of this.
 
 1. `docker compose up -d`, `npm run db:migrate`, `npm run dev`.
 2. Sign in as a student and buy a course (the simulated checkout is fine).
-3. As an admin, assign a teacher and a time to that order from
-   `/admin/orders`.
+3. Sign in to the admin panel separately, at `/admin/login` - an
+   administrator account is not a public account, and the student you signed
+   in as in step 2 has no way into the panel (see Part 1's S13 note). On a
+   fresh database there is no administrator at all yet, so make one first:
+
+   ```bash
+   npm run admin -- create --email you@example.com --name "You"
+   ```
+
+   The two session cookies have different names, so the same browser holds
+   both sessions at once and you can alternate between the steps here without
+   a second profile or a private window. Then assign a teacher and a time to
+   that order from `/admin/orders`.
 4. As the student, open `/account/orders/<reference>` and use "Message your
    teacher". The conversation opens.
 5. Send a message with a phone number in it. It stays on your screen marked as

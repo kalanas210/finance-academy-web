@@ -37,7 +37,21 @@ services:
       # password default below would then be the only thing in the way.
       # Once the app runs inside this compose file it reaches the database
       # over the service name and this mapping can be dropped entirely.
-      - "127.0.0.1:5432:5432"
+      # The HOST port is a variable with the old value as its default, so the
+      # VPS and a fresh clone are both unchanged. It exists because a developer
+      # machine may already run its own PostgreSQL on 5432 - this one has two,
+      # a native 17 and a native 18, on 5432 and 5433 - and Docker cannot bind
+      # a port something else already holds. Compose interpolates this from a
+      # .env file beside this one - NOT .env.local, which only Next reads - and
+      # setting it moves only the mapping: nothing inside the container, and
+      # nothing about the volume, changes with it. DATABASE_URL in .env.local
+      # has to name the same port.
+      #
+      # Keep the image at postgres:16. The lemon-pgdata volume was initialised
+      # by 16 and PostgreSQL refuses to start on a data directory written by a
+      # different major version, so bumping this line is a dump-and-restore, not
+      # an edit.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - lemon-pgdata:/var/lib/postgresql/data
     healthcheck:

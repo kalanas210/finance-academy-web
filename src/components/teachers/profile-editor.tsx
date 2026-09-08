@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { ExternalLink, Loader2, Lock } from "lucide-react";
+import {
+  AchievementsManager,
+  type OwnerAchievement,
+} from "@/components/teachers/achievements-manager";
 import { PhotoUpload } from "@/components/teachers/photo-upload";
 import { Field, Select, TextArea, TextInput } from "@/components/booking/fields";
 import { Arrow, Button } from "@/components/ui/button";
@@ -100,7 +104,13 @@ function ChipGroup({
   );
 }
 
-export function ProfileEditor({ profile }: { profile: TeacherProfileSummary }) {
+export function ProfileEditor({
+  profile,
+  achievements,
+}: {
+  profile: TeacherProfileSummary;
+  achievements: OwnerAchievement[];
+}) {
   const [state, formAction, pending] = useActionState(saveTeacherProfileAction, EMPTY);
 
   const [subjects, setSubjects] = useState(profile.subjects);
@@ -219,6 +229,10 @@ export function ProfileEditor({ profile }: { profile: TeacherProfileSummary }) {
             </Field>
           </div>
         </Panel>
+
+        <div className="mt-6">
+          <AchievementsManager achievements={achievements} />
+        </div>
 
         <div className="mt-6 grid gap-6">
           <Panel title="Subjects you teach">

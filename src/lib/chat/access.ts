@@ -65,6 +65,32 @@ import { isUuid } from "@/lib/teacher-queries";
    Refusals
    ──────────────────────────────────────────────────────────────────────────── */
 
+/**
+ * Who is looking at a conversation, and who is writing in one.
+ *
+ * Until S13 these were `Pick<AuthUser, "id" | "isAdmin">`, because an admin was
+ * a public account with a flag on it. An administrator is now a row in a
+ * different table with no `AuthUser` to Pick from at all, so the shape the chat
+ * code actually needs is written out here instead.
+ *
+ * Note what the shape says: every branch in this module and in queries.ts,
+ * messages.ts and admin-queries.ts turns on the BOOLEAN, never on the id. That
+ * is what lets oversight keep working with the sentinel observer in
+ * admin-queries.ts, whose id deliberately matches no row anywhere. Nothing here
+ * needs an admin to exist in `user`, and nothing here should be changed so that
+ * it does.
+ */
+export type ChatViewer = Pick<AuthUser, "id"> & { isAdmin: boolean };
+
+/** A viewer who may also post. The extra columns are the consent gate. */
+export type ChatAuthor = Pick<AuthUser, "id" | "name" | "status" | "consentStatus"> & {
+  isAdmin: boolean;
+};
+
+/** The public site never has an administrator, so this is every viewer there. */
+export function asViewer<T extends Pick<AuthUser, "id">>(user: T): T & { isAdmin: false } {
+  return { ...user, isAdmin: false };
+}
 export type ChatRefusalCode =
   | "not_signed_in"
   | "account_suspended"
@@ -218,7 +244,7 @@ export const TEACHER_TAKEN_DOWN_MESSAGE =
  */
 export async function participationFor(
   conversationId: string,
-  user: Pick<AuthUser, "id" | "isAdmin">,
+  user: ChatViewer,
 ): Promise<ConversationParticipation | null> {
   const db = getDb();
   if (!db) return null;

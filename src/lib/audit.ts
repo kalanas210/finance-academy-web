@@ -19,7 +19,7 @@ import { auditLog } from "@/lib/db/schema";
  * Three differences from the original copy, all of them needed by a caller
  * that is not a signed-in person clicking a button:
  *
- *  - `actorId` is nullable, because `audit_log.actor_id` already is. A webhook
+ *  - the actor is nullable, because `audit_log.actor_id` already is. A webhook
  *    actor is Stripe, and Stripe does not have a row in `user`.
  *  - reading `headers()` is opt-in. In a webhook the headers belong to the
  *    provider, so recording them as somebody's ip address and browser is worse
@@ -33,9 +33,24 @@ import { auditLog } from "@/lib/db/schema";
  * `payment.fulfilled`, `payment.rejected`, `availability.updated`.
  */
 
+/**
+ * Who did it, and which table they are a row in.
+ *
+ * S13 split administrators out of `user` into `admin_users`, which left
+ * `audit_log.actor_id` holding ids from two different tables. It cannot carry a
+ * foreign key to both, so the kind is recorded beside the id and this type is
+ * what forces every caller to say which one it is passing. Null is the system:
+ * a payment webhook, or a scheduled job, where nobody was behind the action.
+ *
+ * Guessing a default here would be worse than the type noise. An admin decision
+ * filed as a student action is a wrong answer to the only question this table
+ * exists to answer.
+ */
+export type AuditActor = { kind: "admin" | "user"; id: string } | null;
+
 export type AuditInput = {
-  /** Null for a system or webhook actor. `audit_log.actor_id` is nullable. */
-  actorId: string | null;
+  /** Null for a system or webhook actor. Both audit columns are nullable. */
+  actor: AuditActor;
   /** Dotted noun.noun.verb_past, matching the existing convention. */
   action: string;
   entityType?: string | null;
@@ -105,7 +120,7 @@ export async function audit(input: AuditInput): Promise<void> {
  * happen. Callers of this must refuse the operation when it rejects.
  */
 export async function auditOrThrow({
-  actorId,
+  actor,
   action,
   entityType,
   entityId,
@@ -117,7 +132,8 @@ export async function auditOrThrow({
   const facts = request === "read-headers" ? await requestFacts() : NO_REQUEST;
 
   await handle.insert(auditLog).values({
-    actorId: actorId ?? null,
+    actorId: actor?.id ?? null,
+    actorKind: actor?.kind ?? null,
     action,
     entityType: entityType ?? null,
     entityId: entityId ?? null,

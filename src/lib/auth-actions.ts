@@ -8,6 +8,7 @@ import { auth, authConfigured } from "@/lib/auth";
 import { requireDb } from "@/lib/db";
 import { consents, user as userTable } from "@/lib/db/schema";
 import { CONSENT_SCOPE, evaluateAgeGate } from "@/lib/age";
+import { clearThrottle, clientKey, LIMITS, throttled } from "@/lib/auth-throttle";
 import { safeNext } from "@/lib/session";
 import {
   consentUrl,
@@ -48,77 +49,10 @@ function consentToken() {
   return randomBytes(24).toString("base64url");
 }
 
-/**
- * A small throttle in front of the credential endpoints.
- *
- * Better Auth has its own rate limiter, but it only sees requests that arrive
- * over HTTP through its route handler. These Server Actions call auth.api.*
- * in process, so they walk straight past it, which would leave unlimited
- * password guessing against accounts belonging to children.
- *
- * It is per process and in memory, which is honest for the deployment model:
- * one Node process on one VPS. If the app is ever run across several
- * processes this has to move into Postgres, and there is a rate-limit table
- * available in Better Auth for exactly that.
- */
-const ATTEMPTS = new Map<string, { count: number; resetAt: number }>();
-const WINDOW_MS = 15 * 60 * 1000;
-
-/**
- * Per bucket, in one 15 minute window.
- *
- * The account limit is the tight one, because that is the bucket an attacker
- * has to get through to reach a particular student's password. The address
- * limit is deliberately loose: our students sit in school computer rooms and
- * share one public address between a whole class, so a tight per-address cap
- * would lock out a lab full of children to slow down an attacker who can
- * change address anyway.
- */
-const LIMITS = { account: 10, address: 60, signup: 20 } as const;
-
-function throttled(key: string, max: number) {
-  const now = Date.now();
-  const entry = ATTEMPTS.get(key);
-
-  if (!entry || entry.resetAt < now) {
-    ATTEMPTS.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    /* Opportunistic sweep, so the map cannot grow without bound. */
-    if (ATTEMPTS.size > 5000) {
-      for (const [k, v] of ATTEMPTS) if (v.resetAt < now) ATTEMPTS.delete(k);
-    }
-    return false;
-  }
-
-  entry.count += 1;
-  return entry.count > max;
-}
-
-/** Signing in successfully clears the account's budget. */
-function clearThrottle(key: string) {
-  ATTEMPTS.delete(key);
-}
-
 function tooManyAttempts(): AuthFormState {
   return {
     error: "Too many attempts. Please wait a few minutes and try again.",
   };
-}
-
-/**
- * A best-effort caller identity for throttling.
- *
- * These headers are set by whatever sits in front of the app, and a direct
- * caller can spoof them, so this buckets honest traffic rather than stopping a
- * determined attacker. On the VPS, Cloudflare sets cf-connecting-ip and it is
- * the value worth trusting; everything else is a fallback.
- */
-function clientKey(requestHeaders: Headers) {
-  return (
-    requestHeaders.get("cf-connecting-ip") ??
-    requestHeaders.get("x-real-ip") ??
-    requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    "unknown"
-  );
 }
 
 function unavailable(): AuthFormState {

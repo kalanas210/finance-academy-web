@@ -69,6 +69,16 @@ export const currencyEnum = pgEnum("currency", ["LKR", "NZD", "AUD", "USD"]);
 /** `restricted` is the 13-15 account waiting on a parent to approve consent. */
 export const userStatusEnum = pgEnum("user_status", ["active", "restricted", "suspended"]);
 
+/** An admin account's own lifecycle. Deliberately not `user_status`: a
+    disabled admin is not a suspended student, the two live in different
+    tables, and giving them one enum would invite treating them as one thing. */
+export const adminStatusEnum = pgEnum("admin_status", ["active", "disabled"]);
+
+/** Which table a polymorphic actor column points at. Null means nobody was
+    behind the action: a payment webhook, or a scheduled job. */
+export const actorKindEnum = pgEnum("actor_kind", ["admin", "user"]);
+
+
 export const consentKindEnum = pgEnum("consent_kind", ["parental", "self"]);
 export const consentStatusEnum = pgEnum("consent_status", [
   "pending",
@@ -100,6 +110,12 @@ export const teacherDocumentKindEnum = pgEnum("teacher_document_kind", [
 export const documentReviewStatusEnum = pgEnum("document_review_status", [
   "pending",
   "accepted",
+  "rejected",
+]);
+
+export const teacherAchievementReviewStatusEnum = pgEnum("teacher_achievement_review_status", [
+  "pending",
+  "approved",
   "rejected",
 ]);
 
@@ -205,6 +221,20 @@ export const user = pgTable("user", {
   /* One account can hold several roles. Everyone starts as a student. */
   isStudent: boolean("is_student").notNull().default(true),
   isTeacher: boolean("is_teacher").notNull().default(false),
+
+  /**
+   * Historical only, since S13. This was the admin gate: `requireAdmin` read
+   * it off the session and `/admin` opened for anyone it was true for.
+   * Administrators now live in `admin_users` with their own passwords and
+   * their own sessions, and NOTHING reads this column for authorisation any
+   * more - it is not declared to Better Auth, so it is not even on the public
+   * session type.
+   *
+   * It is kept rather than dropped because it is the only record of who was an
+   * administrator before the split, and because the S13 migration used exactly
+   * this column to backfill `actor_kind` on the two polymorphic actor columns.
+   * Re-adding a read of it would quietly recreate the door the split closed.
+   */
   isAdmin: boolean("is_admin").notNull().default(false),
 
   status: userStatusEnum("status").notNull().default("active"),
@@ -278,6 +308,111 @@ export const verification = pgTable(
   },
   (t) => [index("verification_identifier_idx").on(t.identifier)],
 );
+
+/* ────────────────────────────────────────────────────────────────────────────
+   The admin panel's own Better Auth tables
+
+   S13. These four are a second, parallel set of the block above, and the
+   separation is the whole point of the admin panel split: an administrator is
+   not a row in `user`, so an admin password cannot open the public site and a
+   student session cannot open the panel. That guarantee is structural rather
+   than a flag anyone can flip. `user.is_admin` used to be the flag, and
+   `requireAdmin` used to read it; both are gone as authorisation.
+
+   Two instances of Better Auth read these two sets, and the isolation only
+   holds if both halves stay in place: the table mapping here, and the distinct
+   cookie prefix in src/lib/admin-auth.ts. Either one alone is not enough.
+
+   Shapes mirror better-auth 1.7 exactly, for the same reasons the comment
+   above gives. Every index name carries an `admin_` prefix because Postgres
+   index names are global to the schema and would otherwise collide with the
+   public set.
+
+   Naming: the SQL tables are plural (`admin_users`) where the public four are
+   singular (`user`). That is deliberate, and it is the same instinct as
+   `lesson_sessions` vs `session` in S1 - two tables one letter apart is a
+   trap, and `admin_session` beside `session` would be exactly that. The JS
+   property names are what better-auth reads, and those are remapped to its own
+   model names in src/lib/admin-auth.ts.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+export const adminUsers = pgTable("admin_users", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+
+  /* A disabled admin keeps every row they ever signed: the accountability
+     record is the reason these columns exist, so nothing here is ever deleted.
+     Disabling revokes the sessions and refuses the next sign-in instead. */
+  status: adminStatusEnum("status").notNull().default("active"),
+  disabledAt: ts("disabled_at"),
+
+  lastSignInAt: ts("last_sign_in_at"),
+
+  /** Who created this admin. Null for the first one, minted by the CLI. */
+  createdBy: text("created_by").references((): AnyPgColumn => adminUsers.id, {
+    onDelete: "set null",
+  }),
+
+  ...stamps,
+});
+
+export const adminSessions = pgTable(
+  "admin_sessions",
+  {
+    id: text("id").primaryKey(),
+    expiresAt: ts("expires_at").notNull(),
+    token: text("token").notNull().unique(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => adminUsers.id, { onDelete: "cascade" }),
+    ...stamps,
+  },
+  (t) => [index("admin_sessions_user_id_idx").on(t.userId)],
+);
+
+export const adminAccounts = pgTable(
+  "admin_accounts",
+  {
+    id: text("id").primaryKey(),
+    issuer: text("issuer").notNull(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => adminUsers.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: ts("access_token_expires_at"),
+    refreshTokenExpiresAt: ts("refresh_token_expires_at"),
+    scope: text("scope"),
+    /** The admin password hash. Never the same row as a public password. */
+    password: text("password"),
+    ...stamps,
+  },
+  (t) => [
+    uniqueIndex("admin_accounts_issuer_account_id_uidx").on(t.issuer, t.accountId),
+    index("admin_accounts_user_id_idx").on(t.userId),
+  ],
+);
+
+export const adminVerifications = pgTable(
+  "admin_verifications",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    ...stamps,
+  },
+  (t) => [index("admin_verifications_identifier_idx").on(t.identifier)],
+);
+
 
 /* ────────────────────────────────────────────────────────────────────────────
    Consent
@@ -391,7 +526,7 @@ export const teacherProfiles = pgTable(
 
     submittedAt: ts("submitted_at"),
     verifiedAt: ts("verified_at"),
-    verifiedBy: text("verified_by").references(() => user.id, { onDelete: "set null" }),
+    verifiedBy: text("verified_by").references(() => adminUsers.id, { onDelete: "set null" }),
 
     /* S7 payouts. One shared set of columns for both payout routes rather than
        an LKR block and a separate NZ block, because the two are the same four
@@ -453,7 +588,11 @@ export const teacherApplicationEvents = pgTable(
     /** What the admin said, if anything. Visible to the applicant. */
     note: text("note"),
     /** Null when the applicant themselves caused it, by submitting. */
-    actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
+    actorId: text("actor_id"),
+    /** Which table `actorId` points at. Not a foreign key, for the reason
+        spelled out on `audit_log.actor_id`: an admin and an applicant are
+        rows in different tables and this one column holds either. */
+    actorKind: actorKindEnum("actor_kind"),
 
     createdAt: ts("created_at").notNull().defaultNow(),
   },
@@ -482,7 +621,7 @@ export const teacherDocuments = pgTable(
 
     reviewStatus: documentReviewStatusEnum("review_status").notNull().default("pending"),
     reviewNotes: text("review_notes"),
-    reviewedBy: text("reviewed_by").references(() => user.id, { onDelete: "set null" }),
+    reviewedBy: text("reviewed_by").references(() => adminUsers.id, { onDelete: "set null" }),
     reviewedAt: ts("reviewed_at"),
 
     ...stamps,
@@ -494,6 +633,49 @@ export const teacherDocuments = pgTable(
        way to tell which is current. */
     uniqueIndex("teacher_documents_profile_kind_uidx").on(t.teacherProfileId, t.kind),
     index("teacher_documents_expires_at_idx").on(t.expiresAt),
+  ],
+);
+
+/**
+ * Public-facing qualifications, awards and other achievements.
+ *
+ * These are deliberately separate from `teacher_documents`: achievements
+ * may become public after moderation, while identity and safeguarding
+ * documents must never be exposed. The image still lives in private storage
+ * and is served only through the guarded achievement asset route.
+ */
+export const teacherAchievements = pgTable(
+  "teacher_achievements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    teacherProfileId: uuid("teacher_profile_id")
+      .notNull()
+      .references(() => teacherProfiles.id, { onDelete: "cascade" }),
+
+    title: text("title").notNull(),
+    issuer: text("issuer"),
+    year: integer("year"),
+    description: text("description"),
+
+    storagePath: text("storage_path").notNull(),
+    originalFilename: text("original_filename"),
+    contentType: text("content_type"),
+    byteSize: integer("byte_size"),
+    sortOrder: integer("sort_order").notNull().default(0),
+
+    reviewStatus: teacherAchievementReviewStatusEnum("review_status")
+      .notNull()
+      .default("pending"),
+    reviewNotes: text("review_notes"),
+    reviewedBy: text("reviewed_by").references(() => adminUsers.id, { onDelete: "set null" }),
+    reviewedAt: ts("reviewed_at"),
+    publishedAt: ts("published_at"),
+
+    ...stamps,
+  },
+  (t) => [
+    index("teacher_achievements_profile_sort_idx").on(t.teacherProfileId, t.sortOrder),
+    index("teacher_achievements_review_status_idx").on(t.reviewStatus),
   ],
 );
 
@@ -668,7 +850,7 @@ export const payoutBatches = pgTable(
 
     exportedAt: ts("exported_at"),
     paidAt: ts("paid_at"),
-    paidBy: text("paid_by").references(() => user.id, { onDelete: "set null" }),
+    paidBy: text("paid_by").references(() => adminUsers.id, { onDelete: "set null" }),
     notes: text("notes"),
 
     ...stamps,
@@ -784,7 +966,7 @@ export const reports = pgTable(
     respondedAt: ts("responded_at"),
     resolvedAt: ts("resolved_at"),
     outcome: text("outcome"),
-    handledBy: text("handled_by").references(() => user.id, { onDelete: "set null" }),
+    handledBy: text("handled_by").references(() => adminUsers.id, { onDelete: "set null" }),
 
     ...stamps,
   },
@@ -915,7 +1097,7 @@ export const bankTransferSlips = pgTable(
     byteSize: integer("byte_size"),
     reviewStatus: slipReviewStatusEnum("review_status").notNull().default("pending"),
     reviewNotes: text("review_notes"),
-    reviewedBy: text("reviewed_by").references(() => user.id, { onDelete: "set null" }),
+    reviewedBy: text("reviewed_by").references(() => adminUsers.id, { onDelete: "set null" }),
     reviewedAt: ts("reviewed_at"),
     ...stamps,
   },
@@ -950,9 +1132,9 @@ export const orderSessions = pgTable(
     notifiedStudentAt: ts("notified_student_at"),
     notifiedTeacherAt: ts("notified_teacher_at"),
     cancelledAt: ts("cancelled_at"),
-    cancelledBy: text("cancelled_by").references(() => user.id, { onDelete: "set null" }),
+    cancelledBy: text("cancelled_by").references(() => adminUsers.id, { onDelete: "set null" }),
     cancellationReason: text("cancellation_reason"),
-    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdBy: text("created_by").references(() => adminUsers.id, { onDelete: "set null" }),
     ...stamps,
   },
   (t) => [
@@ -974,7 +1156,7 @@ export const googleCalendarConnections = pgTable("google_calendar_connections", 
   refreshToken: text("refresh_token"),
   tokenExpiresAt: ts("token_expires_at"),
   scope: text("scope"),
-  connectedBy: text("connected_by").references(() => user.id, { onDelete: "set null" }),
+  connectedBy: text("connected_by").references(() => adminUsers.id, { onDelete: "set null" }),
   connectedAt: ts("connected_at"),
   ...stamps,
 });
@@ -990,7 +1172,19 @@ export const auditLog = pgTable(
   "audit_log",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
+    /* Polymorphic on purpose, and that is why the foreign key is gone. An
+       audit row's actor is an admin (a row in `admin_users`), a student or
+       teacher (a row in `user`), or nobody at all when a webhook or a
+       scheduled job wrote it. One column cannot carry a foreign key to two
+       tables, and splitting it in two would mean every reader coalescing two
+       answers to one question. `actorKind` is what makes the id resolvable.
+
+       S13 backfilled `actorKind` on every pre-existing row from the old
+       `user.is_admin` flag, because that flag was the only thing that told
+       the two kinds apart, and it had to happen before the flag stopped
+       meaning anything. Once lost, that distinction could not be recovered. */
+    actorId: text("actor_id"),
+    actorKind: actorKindEnum("actor_kind"),
     action: text("action").notNull(),
     entityType: text("entity_type"),
     entityId: text("entity_id"),
@@ -1012,10 +1206,14 @@ export const auditLog = pgTable(
 
 export type User = typeof user.$inferSelect;
 export type NewUser = typeof user.$inferInsert;
+export type AdminUser = typeof adminUsers.$inferSelect;
+export type NewAdminUser = typeof adminUsers.$inferInsert;
 export type Consent = typeof consents.$inferSelect;
 export type NewConsent = typeof consents.$inferInsert;
 export type TeacherProfile = typeof teacherProfiles.$inferSelect;
 export type TeacherDocument = typeof teacherDocuments.$inferSelect;
+export type TeacherAchievement = typeof teacherAchievements.$inferSelect;
+export type NewTeacherAchievement = typeof teacherAchievements.$inferInsert;
 export type TeacherApplicationEvent = typeof teacherApplicationEvents.$inferSelect;
 export type AvailabilityRule = typeof availabilityRules.$inferSelect;
 export type AvailabilityException = typeof availabilityExceptions.$inferSelect;
@@ -1037,6 +1235,9 @@ export type Order = typeof orders.$inferSelect;
 export type BankTransferSlip = typeof bankTransferSlips.$inferSelect;
 export type OrderSession = typeof orderSessions.$inferSelect;
 export type GoogleCalendarConnection = typeof googleCalendarConnections.$inferSelect;
+
+export type AdminStatus = (typeof adminStatusEnum.enumValues)[number];
+export type ActorKind = (typeof actorKindEnum.enumValues)[number];
 
 export type Region = (typeof regionEnum.enumValues)[number];
 export type Currency = (typeof currencyEnum.enumValues)[number];

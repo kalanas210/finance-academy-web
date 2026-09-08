@@ -12,7 +12,7 @@ import { courses, orders, orderSessions, teacherProfiles, user as userTable, typ
 import { sendOrderSessionScheduledEmails } from "@/lib/email";
 import { hoursSummaryForOrder } from "@/lib/order-queries";
 import { compensateCancelledOrderSession, createLedgerEntryForOrderSession } from "@/lib/ledger/order-session-ledger";
-import { requireAdmin } from "@/lib/session";
+import { requireAdmin } from "@/lib/admin-session";
 import { isUuid } from "@/lib/teacher-queries";
 import { teachersForCourse } from "@/lib/teacher-subjects-queries";
 
@@ -227,7 +227,7 @@ export async function scheduleOrderSessionAction(
       await createLedgerEntryForOrderSession(tx, inserted.id);
 
       await audit({
-        actorId: admin.id,
+        actor: { kind: "admin", id: admin.id },
         action: "order_session.scheduled",
         entityType: "order_session",
         entityId: inserted.id,
@@ -397,7 +397,7 @@ export async function cancelOrderSessionAction(
     await compensateCancelledOrderSession(tx, orderSessionId);
 
     await audit({
-      actorId: admin.id,
+      actor: { kind: "admin", id: admin.id },
       action: "order_session.cancelled",
       entityType: "order_session",
       entityId: orderSessionId,

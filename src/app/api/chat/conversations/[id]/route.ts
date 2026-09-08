@@ -1,3 +1,4 @@
+import { asViewer } from "@/lib/chat/access";
 import { auditConversationView } from "@/lib/chat/admin-queries";
 import { threadForViewer } from "@/lib/chat/queries";
 import { getCurrentUser } from "@/lib/session";
@@ -45,7 +46,14 @@ export async function GET(
     });
   }
 
-  const thread = await threadForViewer(id, user);
+  /* `asViewer`, because `getCurrentUser()` reads the PUBLIC session and, since
+     S13, a public account cannot be an administrator: they are rows in
+     `admin_users` behind a separate Better Auth instance. The admin branch below
+     therefore cannot fire from this route any more. It is kept rather than
+     deleted because the promise it keeps is the one `/privacy` makes out loud,
+     and the day an admin-session door onto this handler is added it must find
+     the audit write already here rather than needing it remembered. */
+  const thread = await threadForViewer(id, asViewer(user));
   if (!thread) {
     return new Response(JSON.stringify({ error: "not_found" }), {
       status: 404,
@@ -69,6 +77,13 @@ export async function GET(
    * An admin who is genuinely the student or the teacher in the thread reads as
    * that participant (roles are tested in order of closeness) and writes no row,
    * which is right: they are reading their own messages.
+   *
+   * S13 note: all of the above describes a route an administrator can no longer
+   * reach, because this handler reads the public session and administrators do
+   * not have one. The branch is left standing rather than deleted because the
+   * hole it closed was real and the shape of it has not changed - the day this
+   * handler learns to answer an admin session, the audit write has to already
+   * be here rather than be remembered.
    */
   if (thread.role === "admin") {
     await auditConversationView({ adminId: user.id, thread, via: "api" });

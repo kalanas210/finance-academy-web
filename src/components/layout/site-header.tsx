@@ -11,17 +11,62 @@ import { cn } from "@/lib/utils";
 import { Arrow, ButtonLink } from "@/components/ui/button";
 import { RegionChoices, RegionSwitcher } from "@/components/regions/region-switcher";
 
+/* The areas where the account link is allowed to show an unread dot. This
+   list gates nothing else, and it is the only reason /api/chat/unread is ever
+   asked for.
+
+   "/admin" was in here until the panel moved under its own root layout, which
+   renders its own html and body and no site header - this component cannot
+   mount on an admin page any more, so the prefix could never match again. It
+   was worse than merely dead while it did match: it put a /api/chat/unread
+   request on top of every admin page load, asking the PUBLIC session's
+   endpoint for a student's unread count on a screen belonging to an
+   administrator. That question has no answer now even in principle, because
+   an administrator is not a row in `user` at all - they are a separate table
+   behind a second Better Auth instance, and neither endpoint this header
+   talks to can see one. Do not add it back.
+
+   "/lessons" went with it, for the duller reason that S12 deleted the Whereby
+   lesson room and every route under it. It cost nothing at runtime - no page
+   mounts there to match it - but a prefix list is read as a list of places
+   that exist, and leaving a deleted one in it is how the next reader spends
+   ten minutes looking for a route. Scheduled sessions are shown on /account
+   and /teacher, both already here. */
+const SIGNED_IN_PREFIXES = ["/account", "/teacher"];
+
+type HeaderAuthState = "loading" | "signed-in" | "signed-out";
+
 /**
- * The areas where somebody is certainly signed in.
- *
- * The header is a client component and the session cookie is httpOnly, so it
- * physically cannot tell whether anybody is signed in. Asking the unread
- * endpoint on a marketing page would therefore be one request per visit that
- * always answers 401, on the busiest pages on the site. Making the header
- * server-aware instead is not an option either: `cookies()` in the root layout
- * de-optimises every route beneath it, which is the S2 locked rule.
+ * Resolve auth in the browser so the root layout stays static. Better Auth
+ * answers `null` for a signed-out visitor and a session object for a signed-in
+ * one. Re-reading after navigation lets a login or logout update this persistent
+ * header without a full page refresh.
  */
-const SIGNED_IN_PREFIXES = ["/account", "/teacher", "/lessons", "/admin"];
+function useHeaderAuth(pathname: string): HeaderAuthState {
+  const [state, setState] = useState<HeaderAuthState>("loading");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const read = async () => {
+      try {
+        const response = await fetch("/api/auth/get-session", { cache: "no-store" });
+        const session = response.ok ? await response.json() : null;
+        if (!cancelled) setState(session?.user ? "signed-in" : "signed-out");
+      } catch {
+        if (!cancelled) setState("signed-out");
+      }
+    };
+
+    void read();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname]);
+
+  return state;
+}
 
 /**
  * A dot on the account link when messages are waiting.
@@ -37,15 +82,17 @@ const SIGNED_IN_PREFIXES = ["/account", "/teacher", "/lessons", "/admin"];
  * without this tab knowing, and a poll on every signed-in page would cost more
  * than a dot is worth.
  */
-function useUnreadDot(pathname: string): boolean {
+function useUnreadDot(pathname: string, signedIn: boolean): boolean {
   const [unread, setUnread] = useState(0);
-  const inApp = SIGNED_IN_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+  const inApp = SIGNED_IN_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
 
   useEffect(() => {
     /* Nothing to ask and nothing to clear: the return value below already
        reads false outside the signed-in areas, so a marketing page never
        renders a dot even if a count is still sitting in state from before. */
-    if (!inApp) return;
+    if (!inApp || !signedIn) return;
 
     let cancelled = false;
 
@@ -74,14 +121,15 @@ function useUnreadDot(pathname: string): boolean {
       cancelled = true;
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [inApp, pathname]);
+  }, [inApp, pathname, signedIn]);
 
-  return inApp && unread > 0;
+  return signedIn && inApp && unread > 0;
 }
 
 export function SiteHeader() {
   const pathname = usePathname();
-  const hasUnread = useUnreadDot(pathname);
+  const authState = useHeaderAuth(pathname);
+  const hasUnread = useUnreadDot(pathname, authState === "signed-in");
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -177,29 +225,52 @@ export function SiteHeader() {
           <div className="flex items-center justify-end gap-3 min-[1200px]:gap-4">
             <RegionSwitcher className="hidden min-[1200px]:block" />
 
-            {/* The app entry, kept visually quieter than the booking CTA so
-                the primary action on the page stays the primary action. */}
-            <Link
-              href={accountNav.href}
-              className={cn(
-                "relative hidden items-center gap-2 rounded-full px-3 py-2 text-[0.95rem] font-medium transition-colors duration-200 min-[1200px]:flex",
-                pathname.startsWith(accountNav.href)
-                  ? "bg-ink-900/5 text-pine-800"
-                  : "text-ink-500 hover:bg-ink-900/5 hover:text-ink-900",
-              )}
-            >
-              <UserRound className="size-[1.1rem]" />
-              <span className="sr-only xl:not-sr-only">{accountNav.label}</span>
-              {hasUnread ? (
+            <div className="hidden items-center gap-1.5 min-[1200px]:flex">
+              {authState === "loading" ? (
+                <span
+                  aria-hidden
+                  className="h-10 w-[132px] animate-pulse rounded-full bg-ink-900/5"
+                />
+              ) : authState === "signed-in" ? (
+                <Link
+                  href={accountNav.href}
+                  aria-label="Open your profile"
+                  title="Your profile"
+                  className={cn(
+                    "relative grid size-11 place-items-center rounded-full border transition-all duration-200",
+                    pathname.startsWith(accountNav.href)
+                      ? "border-brand-300 bg-brand-50 text-brand-800"
+                      : "border-line-strong bg-white text-ink-700 hover:border-brand-400 hover:bg-brand-50 hover:text-brand-800",
+                  )}
+                >
+                  <UserRound className="size-[1.15rem]" aria-hidden />
+                  {hasUnread ? (
+                    <>
+                      <span
+                        aria-hidden
+                        className="absolute right-0.5 top-0.5 size-2.5 rounded-full border-2 border-white bg-accent-400"
+                      />
+                      <span className="sr-only">You have unread messages</span>
+                    </>
+                  ) : null}
+                </Link>
+              ) : (
                 <>
-                  <span
-                    aria-hidden
-                    className="absolute right-2 top-2 size-2 rounded-full bg-accent-400"
-                  />
-                  <span className="sr-only">You have unread messages</span>
+                  <Link
+                    href="/login"
+                    className="inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-[0.82rem] font-semibold text-ink-600 transition-colors hover:bg-ink-900/5 hover:text-pine-800"
+                  >
+                    Log in
+                  </Link>
+                  <Link
+                    href="/signup"
+                    className="inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border border-line-strong bg-white px-4 text-[0.82rem] font-semibold text-pine-900 transition-colors hover:border-brand-400 hover:bg-brand-50"
+                  >
+                    Register
+                  </Link>
                 </>
-              ) : null}
-            </Link>
+              )}
+            </div>
 
             <ButtonLink href="/teachers" size="sm" className="hidden sm:inline-flex rounded-full px-6">
               Book a Session <Arrow />
@@ -287,32 +358,41 @@ export function SiteHeader() {
                   </Link>
                 ))}
 
-                <Link
-                  href={accountNav.href}
-                  className={cn(
-                    "flex items-center justify-between border-b border-line py-4 text-lg font-semibold transition-colors",
-                    pathname.startsWith(accountNav.href)
-                      ? "text-pine-700"
-                      : "text-ink-800 hover:text-ink-900",
-                  )}
-                >
-                  {accountNav.label}
-                  {/* The drawer is the ONLY nav below 1200px, so the dot has to
-                      be here too or the signal is invisible to most of the
-                      people on this site. */}
-                  <span className="flex items-center gap-2.5">
-                    {hasUnread ? (
-                      <>
-                        <span aria-hidden className="size-2 rounded-full bg-accent-400" />
-                        <span className="sr-only">You have unread messages</span>
-                      </>
-                    ) : null}
-                    <UserRound className="size-[1.15rem] text-ink-300" />
-                  </span>
-                </Link>
+                {authState === "signed-in" ? (
+                  <Link
+                    href={accountNav.href}
+                    className={cn(
+                      "flex items-center justify-between border-b border-line py-4 text-lg font-semibold transition-colors",
+                      pathname.startsWith(accountNav.href)
+                        ? "text-pine-700"
+                        : "text-ink-800 hover:text-ink-900",
+                    )}
+                  >
+                    Your profile
+                    <span className="flex items-center gap-2.5">
+                      {hasUnread ? (
+                        <>
+                          <span aria-hidden className="size-2 rounded-full bg-accent-400" />
+                          <span className="sr-only">You have unread messages</span>
+                        </>
+                      ) : null}
+                      <UserRound className="size-[1.15rem] text-ink-300" />
+                    </span>
+                  </Link>
+                ) : null}
               </nav>
 
               <div className="mt-8 flex flex-col gap-3">
+                {authState === "signed-out" ? (
+                  <div className="grid grid-cols-2 gap-3">
+                    <ButtonLink href="/login" variant="outline" size="md" className="px-4">
+                      Log in
+                    </ButtonLink>
+                    <ButtonLink href="/signup" variant="secondary" size="md" className="px-4">
+                      Register
+                    </ButtonLink>
+                  </div>
+                ) : null}
                 <ButtonLink href="/teachers" size="lg" className="w-full justify-between">
                   Book a Session <Arrow />
                 </ButtonLink>

@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { requireDb } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { teacherSubjects } from "@/lib/db/schema";
-import { requireAdmin } from "@/lib/session";
+import { requireAdmin } from "@/lib/admin-session";
 import { isUuid } from "@/lib/teacher-queries";
 
 /**
@@ -49,7 +49,7 @@ export async function assignTeacherSubjectAction(form: FormData) {
      to audit. */
   if (row) {
     await audit({
-      actorId: admin.id,
+      actor: { kind: "admin", id: admin.id },
       action: "teacher_subject.assigned",
       entityType: "teacher_subject",
       entityId: row.id,
@@ -86,7 +86,7 @@ export async function removeTeacherSubjectAction(form: FormData) {
 
   if (row) {
     await audit({
-      actorId: admin.id,
+      actor: { kind: "admin", id: admin.id },
       action: "teacher_subject.removed",
       entityType: "teacher_subject",
       entityId: row.id,

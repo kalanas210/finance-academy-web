@@ -3,7 +3,6 @@ import "server-only";
 import { eq, sql } from "drizzle-orm";
 import { after } from "next/server";
 
-import type { AuthUser } from "@/lib/auth";
 import {
   chatConsentRefusal,
   chatRefusal,
@@ -11,7 +10,9 @@ import {
   participationFor,
   teacherTakenDown,
   TEACHER_TAKEN_DOWN_MESSAGE,
+  type ChatAuthor,
   type ChatRefusal,
+  type ChatViewer,
 } from "@/lib/chat/access";
 import { notifyMessage, notifyRead } from "@/lib/chat/notify";
 import { notifyNewMessage } from "@/lib/chat/notifications";
@@ -62,6 +63,14 @@ import { conversations, messages } from "@/lib/db/schema";
  * appearing inside a child's thread is not a moderation feature. It is exactly
  * the line S5 drew when it refused an admin a lesson room url: oversight is
  * reading and recording, never joining in.
+ *
+ * Since S13 an administrator is a row in `admin_users` and cannot hold a public
+ * session at all, so nothing that reaches this file through a Server Action or a
+ * Route Handler can arrive with `isAdmin: true` any more: every public caller
+ * hands us `asViewer(user)`. The refusal below stays anyway, because the type is
+ * `ChatAuthor` rather than "whatever the public session happens to be" and the
+ * only thing stopping a future oversight surface from calling `sendMessage` with
+ * an admin viewer is this branch. Deleting it would make that mistake compile.
  */
 
 export type SendMessageResult =
@@ -98,7 +107,7 @@ function afterResponse(work: () => Promise<unknown>): void {
  */
 export async function sendMessage(input: {
   conversationId: string;
-  user: Pick<AuthUser, "id" | "name" | "isAdmin" | "status" | "consentStatus">;
+  user: ChatAuthor;
   body: string;
 }): Promise<SendMessageResult> {
   const db = getDb();
@@ -236,7 +245,7 @@ export async function sendMessage(input: {
  */
 export async function markConversationRead(input: {
   conversationId: string;
-  user: Pick<AuthUser, "id" | "isAdmin">;
+  user: ChatViewer;
 }): Promise<{ ok: boolean }> {
   const db = getDb();
   if (!db) return { ok: false };

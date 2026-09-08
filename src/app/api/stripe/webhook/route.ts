@@ -38,6 +38,17 @@ export const dynamic = "force-dynamic";
  * something transient broke", which is why nothing below catches a database
  * error. A 200 means "handled, stop", including for a rejection, because no
  * amount of retrying makes an unpaid order paid.
+ *
+ * Every audit row written here has `actor: null`, and none of them may ever
+ * grow one. S13 made the audit actor a `{ kind, id }` pair because
+ * `audit_log.actor_id` now holds ids from two tables, `user` and `admin_users`;
+ * Stripe is a row in neither, and the alternative on offer - reaching into the
+ * `orders` row for the student and filing these under their name - would be a
+ * false answer to the only question the table exists to answer. These four rows
+ * all record a payment this platform REFUSED or a refund it observed, not
+ * something a person did. The one place the student's own act is recorded is
+ * `order.paid`, written inside `fulfilOrderPayment`'s transaction, where the
+ * student id comes off the order row rather than out of this request.
  */
 
 const SUPPORTED_CURRENCIES = ["LKR", "NZD", "AUD", "USD"] as const;
@@ -75,7 +86,7 @@ async function handlePaymentIntentSucceeded(
       `[stripe] ${intent.id} for ${reference} settled in ${intent.currency}, which is not a currency this platform charges. No booking has been created.`,
     );
     await audit({
-      actorId: null,
+      actor: null,
       action: "payment.rejected",
       entityType: "payment",
       entityId: intent.id,
@@ -99,7 +110,7 @@ async function handlePaymentIntentSucceeded(
       `[stripe] ${intent.id} for ${reference} carries no recognised metadata.kind; no order was created.`,
     );
     await audit({
-      actorId: null,
+      actor: null,
       action: "payment.rejected",
       entityType: "payment",
       entityId: intent.id,
@@ -121,7 +132,7 @@ async function handlePaymentIntentSucceeded(
 
   if (result.status === "created") {
     await audit({
-      actorId: null,
+      actor: null,
       action: "payment.fulfilled",
       entityType: "order",
       entityId: result.orderId,
@@ -151,7 +162,7 @@ async function handlePaymentIntentSucceeded(
     `[stripe] order fulfilment rejected for ${reference}: ${result.reason}. Payment ${intent.id} needs refunding.`,
   );
   await audit({
-    actorId: null,
+    actor: null,
     action: "payment.rejected",
     entityType: "payment",
     entityId: result.paymentId ?? intent.id,

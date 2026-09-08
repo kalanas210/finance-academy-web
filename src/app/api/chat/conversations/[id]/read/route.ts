@@ -1,3 +1,4 @@
+import { asViewer } from "@/lib/chat/access";
 import { markConversationRead } from "@/lib/chat/messages";
 import { getCurrentUser } from "@/lib/session";
 
@@ -39,7 +40,10 @@ export async function POST(
     });
   }
 
-  const result = await markConversationRead({ conversationId: id, user });
+  /* `asViewer`: this is the public session, and since S13 a public account is
+     never an administrator. `markConversationRead`'s admin no-op stays where it
+     is, guarding the rule rather than this one caller. */
+  const result = await markConversationRead({ conversationId: id, user: asViewer(user) });
   if (!result.ok) {
     return new Response(JSON.stringify({ error: "not_found" }), {
       status: 404,

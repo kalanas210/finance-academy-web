@@ -197,7 +197,22 @@ export async function fulfilOrderPayment(input: OrderFulfilInput): Promise<Order
     /* Written inside the transaction, so an audit row about a payment that
        rolled back would be a lie. */
     await audit({
-      actorId: order.studentId,
+      /* The student whose order this is, read off the ROW rather than off a
+         session: this runs from a webhook, where nobody is signed in and the
+         only honest answer to "who bought this" is the one the order already
+         records. `kind: "user"` because `orders.student_id` is a `user` id;
+         S13's split means an "admin" kind here would send a reviewer looking
+         in `admin_users` for a child's account. Not a flat `actor: null`
+         either - Stripe delivered the message, but the purchase is the
+         student's act and this is the row that says so.
+
+         The column is nullable (`on delete set null`), so an order whose
+         student account has since been deleted falls back to null, the system
+         actor, which is exactly what `actorId: order.studentId` wrote before
+         S13 gave the actor a kind. Defaulting to a kind with no id, or
+         asserting the id is there, would either write an unresolvable pair or
+         crash a webhook that has already taken the money. */
+      actor: order.studentId ? { kind: "user", id: order.studentId } : null,
       action: "order.paid",
       entityType: "order",
       entityId: order.id,
@@ -277,7 +292,12 @@ export async function recordRefund(input: {
     .where(eq(payments.id, payment.id));
 
   await audit({
-    actorId: null,
+    /* Null, as it was before S13's actor split. A refund reaches this function
+       from a provider webhook; the person who pressed refund did so in Stripe's
+       dashboard and has no row in `user` or in `admin_users`. Naming the
+       payment's student here would be worse than naming nobody, because it
+       would read as the student having refunded themselves. */
+    actor: null,
     action: "payment.refunded",
     entityType: "payment",
     entityId: payment.id,

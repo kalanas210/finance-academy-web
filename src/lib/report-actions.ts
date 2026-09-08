@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { requireAdmin } from "@/lib/session";
+import { requireAdmin } from "@/lib/admin-session";
 import {
   REPORT_STATE_LABELS,
   transitionReport,

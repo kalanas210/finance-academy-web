@@ -49,11 +49,9 @@ export const teachersNav = { label: "Our teachers", href: "/teachers" } as const
  * mobile drawer and the footer. The account link belongs to the app rather
  * than the brochure, so it sits beside them instead of inside them.
  *
- * The label is fixed rather than swapping to "Sign in" when signed out. The
- * header is a client component and the session cookie is httpOnly, so it
- * cannot see one without a request per page load, and reading cookies in the
- * root layout would make every marketing page render dynamically. A signed-out
- * visitor following this link lands on /login, which is where they were going.
+ * The header resolves the session through Better Auth in the browser so the
+ * root layout stays static. Signed-out visitors see dedicated login and
+ * registration actions; signed-in visitors get this account destination.
  */
 export const accountNav = { label: "Account", href: "/account" } as const;
 

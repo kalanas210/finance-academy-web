@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { getDb, requireDb } from "@/lib/db";
 import {
+  adminUsers,
   teacherApplicationEvents,
   teacherDocuments,
   teacherProfiles,
@@ -107,6 +108,60 @@ export async function documentsFor(teacherProfileId: string) {
     .orderBy(asc(teacherDocuments.createdAt));
 }
 
+/**
+ * The application's timeline, with the name of whoever caused each transition.
+ *
+ * Two left joins against one column, and they are not a redundancy waiting to
+ * be tidied back into one. `teacher_application_events.actor_id` is
+ * polymorphic - see the comment on the column in schema.ts, and the longer one
+ * on `audit_log.actor_id` it points at. It holds an `admin_users` id where
+ * `actor_kind` is "admin" and a `user` id where it is "user", because an
+ * administrator stopped being a row in `user` and one column cannot carry a
+ * foreign key to two tables.
+ *
+ * Joining `user` alone, which is what this did until S13, therefore resolves
+ * an applicant's own name and answers null for every event an ADMIN caused -
+ * which is every approval, every rejection and every request for more
+ * information, the entire decision half of the record. There is no error and
+ * no missing row to notice, only a blank where the timeline says who decided,
+ * which the admin page then renders as its "Applicant" fallback beside a
+ * decision the applicant did not make. On a safeguarding record that is a
+ * false answer rather than a cosmetic gap, and it is why this is worth two
+ * joins.
+ *
+ * Neither join can duplicate an event: both are primary-key lookups and match
+ * at most one row each. They are deliberately NOT narrowed by `actor_kind` as
+ * well, even though that column exists and names the table. `actor_kind` is
+ * nullable, and a row whose kind was never stamped - a future insert that
+ * forgets it, a row restored from a pre-S13 backup - would go straight back to
+ * rendering blank, which is the exact failure these joins exist to remove.
+ * Matching on the id alone degrades to the old single-join behaviour instead
+ * of to nothing.
+ *
+ * Overlap is not hypothetical and is not a problem: migration 0013 adopted
+ * every pre-S13 administrator into `admin_users` KEEPING their id string, so
+ * each of them matches both joins on every event they decided. Both rows
+ * carry the same name, so the coalesce returns the same answer either way,
+ * and it is ordered admin-first so that a decision record resolves out of the
+ * decision-maker's table. `chat/admin-queries.ts` narrows its equivalent join
+ * on `audit_log` by `actor_kind`; that is a defensible different trade on a
+ * column the same migration backfilled exhaustively, not a divergence to
+ * reconcile by making both files match.
+ *
+ * `actorName` stays `string | null` on purpose. Null is how a self-caused
+ * event (an applicant submitting) is told apart from a reviewed one, and both
+ * timelines that read this - the admin's and the applicant's own on
+ * /account/teach - render their own word for it.
+ *
+ * `actorId` is returned beside the name so /account/teach can decide whether
+ * an event was the reader's own by identity rather than by comparing display
+ * names, which is what it did while the name was the only thing available. A
+ * name comparison quietly reads "you" to an applicant for any reviewer who
+ * happens to share their name, and it does so precisely on the events the
+ * applicant did not cause. The id is polymorphic like the column it comes
+ * from, so it is only ever safe to compare it against an id from a known
+ * table - never to look it up.
+ */
 export async function eventsFor(teacherProfileId: string) {
   const db = getDb();
   if (!db) return [];
@@ -118,10 +173,12 @@ export async function eventsFor(teacherProfileId: string) {
       toStatus: teacherApplicationEvents.toStatus,
       note: teacherApplicationEvents.note,
       createdAt: teacherApplicationEvents.createdAt,
-      actorName: userTable.name,
+      actorId: teacherApplicationEvents.actorId,
+      actorName: sql<string | null>`coalesce(${adminUsers.name}, ${userTable.name})`,
     })
     .from(teacherApplicationEvents)
     .leftJoin(userTable, eq(userTable.id, teacherApplicationEvents.actorId))
+    .leftJoin(adminUsers, eq(adminUsers.id, teacherApplicationEvents.actorId))
     .where(eq(teacherApplicationEvents.teacherProfileId, teacherProfileId))
     .orderBy(desc(teacherApplicationEvents.createdAt));
 }

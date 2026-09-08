@@ -1,15 +1,25 @@
 import { NextResponse } from "next/server";
 
+import { getCurrentAdmin } from "@/lib/admin-session";
 import { exportPayoutBatchCsv } from "@/lib/payouts";
-import { getCurrentUser } from "@/lib/session";
 
 /**
  * Downloading one payout batch as a CSV.
  *
- * `getCurrentUser`, not `requireAdmin`: `requireAdmin` redirects, which is the
- * right answer for a page and the wrong one here, matching the recording
- * player's own route. A redirect to /account for an unauthorised caller would
- * confirm the endpoint exists and behaves; a plain 404 does not.
+ * `getCurrentAdmin`, not `requireAdmin`: `requireAdmin` redirects, which is the
+ * right answer for a page and the wrong one here, the same discipline the two
+ * Google OAuth routes hold. A redirect to the panel's sign-in page for an
+ * unauthorised caller would confirm the endpoint exists and behaves; a plain
+ * 404 does not.
+ *
+ * The ADMIN session, not the public one. S13 moved administrators into
+ * `admin_users` with their own cookie, so `getCurrentUser()` plus
+ * `user.isAdmin` - what stood here - now answers null for every administrator,
+ * and because this route is the target of a download link on
+ * /admin/payouts/<id> the symptom would be a button that quietly does nothing
+ * rather than an authorisation error anybody could read. There is no
+ * `admin.isAdmin` to check afterwards: being a row in that table is the whole
+ * of being an administrator.
  *
  * `exportPayoutBatchCsv` (in `src/lib/payouts.ts`) does everything that
  * matters: it picks the Wise Business format or the plain bank-transfer
@@ -29,10 +39,15 @@ export async function GET(
 ): Promise<Response> {
   const { id } = await context.params;
 
-  const user = await getCurrentUser();
-  if (!user || !user.isAdmin) return notFound();
+  const admin = await getCurrentAdmin();
+  if (!admin) return notFound();
 
-  const result = await exportPayoutBatchCsv({ batchId: id, actorId: user.id });
+  /* This id is an `admin_users` row, and the only thing `exportPayoutBatchCsv`
+     does with it is name the actor on its own audit row - which therefore has
+     to be filed with actor kind "admin", or the one record of who read a file
+     full of teachers' bank details points at whichever student shares the
+     uuid, or at nobody at all. This is now the function's only caller. */
+  const result = await exportPayoutBatchCsv({ batchId: id, actorId: admin.id });
   if (!result) return notFound();
 
   return new NextResponse(result.csv, {

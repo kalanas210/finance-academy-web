@@ -12,7 +12,8 @@ import {
   user as userTable,
 } from "@/lib/db/schema";
 import { ageInYears, parseDateOfBirth } from "@/lib/age";
-import { requireAdmin, requireUser } from "@/lib/session";
+import { requireAdmin } from "@/lib/admin-session";
+import { requireUser } from "@/lib/session";
 import { remove as removeFile } from "@/lib/storage";
 import { profileForUser, uniqueSlug } from "@/lib/teacher-queries";
 import {
@@ -37,6 +38,16 @@ import {
  * suggestion from the browser and nothing more. And every decision an admin
  * makes about a person lands in audit_log, because "who approved this teacher
  * and when" is a question a child-safety incident will eventually ask.
+ *
+ * This file is the one place both kinds of actor write to the same two history
+ * tables, so read the `kind` on every `actor` and every `actorKind` here rather
+ * than copying the line above it. The applicant's own moves - starting a draft,
+ * submitting, resubmitting, deleting one of their own documents - are `"user"`
+ * and come from `requireUser()`; every review decision is `"admin"` and comes
+ * from `requireAdmin()`, which reads a different table behind a different
+ * cookie. Since S13 the two id spaces no longer overlap, so a row filed under
+ * the wrong kind does not merely look untidy: it points the reader at a table
+ * the id was never in, and the answer it gives them is silently wrong.
  */
 
 export type ActionState = {
@@ -106,7 +117,15 @@ export async function startApplicationAction() {
 
     await tx
       .insert(teacherApplicationEvents)
-      .values({ teacherProfileId: profile.id, toStatus: "draft", actorId: user.id });
+      .values({
+        teacherProfileId: profile.id,
+        toStatus: "draft",
+        /* The applicant, not a reviewer: nobody has looked at this yet. S13 put
+           administrators in their own table, so `actorId` alone no longer says
+           which table an id belongs to and a reader would have to guess. */
+        actorId: user.id,
+        actorKind: "user",
+      });
   });
 
   redirect("/account/teach");
@@ -327,7 +346,12 @@ export async function submitApplicationAction(
       teacherProfileId: profile.id,
       fromStatus: from,
       toStatus: "submitted",
+      /* Still the applicant. Submitting and resubmitting are the two moves on
+         this table a teacher makes about themselves; every other row on it is
+         an admin decision, and the history screen has to be able to tell them
+         apart now that the two ids come from different tables. */
       actorId: user.id,
+      actorKind: "user",
       note: from === "needs_info" ? "Resubmitted after providing more information." : null,
     });
   });
@@ -363,7 +387,7 @@ export async function deleteDocumentAction(form: FormData) {
   await db.delete(teacherDocuments).where(eq(teacherDocuments.id, doc.id));
   await removeFile("private", doc.storagePath);
   await audit({
-    actorId: user.id,
+    actor: { kind: "user", id: user.id },
     action: "teacher.document.deleted",
     entityType: "teacher_document",
     entityId: doc.id,
@@ -530,12 +554,17 @@ export async function decideApplicationAction(
       fromStatus: from,
       toStatus: target.status,
       note: note || null,
+      /* The reviewer, from `admin_users`. Filing this as a "user" id would
+         point the history screen at the public `user` table, where it would
+         either find nothing or - worse - find an unrelated student who happens
+         to share the id space. */
       actorId: admin.id,
+      actorKind: "admin",
     });
   });
 
   await audit({
-    actorId: admin.id,
+    actor: { kind: "admin", id: admin.id },
     action: target.action,
     entityType: "teacher_profile",
     entityId: profile.id,
@@ -565,7 +594,7 @@ export async function updateDocumentExpiryAction(form: FormData) {
     .where(eq(teacherDocuments.id, id));
 
   await audit({
-    actorId: admin.id,
+    actor: { kind: "admin", id: admin.id },
     action: "teacher.document.expiry_updated",
     entityType: "teacher_document",
     entityId: id,
@@ -606,7 +635,7 @@ export async function deleteMockTeacherAction(form: FormData) {
   if (profile.photoPath) await removeFile("public", profile.photoPath);
 
   await audit({
-    actorId: admin.id,
+    actor: { kind: "admin", id: admin.id },
     action: "teacher.mock.deleted",
     entityType: "teacher_profile",
     entityId: profile.id,

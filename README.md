@@ -41,8 +41,16 @@ what a production deploy needs on top of that.
   database service. The deploy target is a self-managed VPS behind
   Cloudflare, not a serverless platform; `src/instrumentation.ts` starts the
   chat `LISTEN`/`NOTIFY` bridge in process because of that.
-- **Better Auth** for sign-in, with the age gate and parental consent built on
-  top of it.
+- **Better Auth, twice.** One instance signs students and teachers in, with the
+  age gate and parental consent built on top of it. A second
+  (`src/lib/admin-auth.ts`) signs administrators in against their own
+  `admin_users` table, with its own cookie prefix and an eight-hour session,
+  and the two share nothing but the Postgres pool. An administrator used to be
+  an `is_admin` flag on a row in the public `user` table, which left the whole
+  panel one boolean away from every student conversation and every teacher's
+  identity document; now an admin password cannot sign anyone in to the public
+  site and a student session cannot open the panel, because each instance looks
+  a token up in a table the other never reads.
 - **Stripe** for card payments, in every region (NZD, AUD, USD or LKR), plus
   bank transfer (an uploaded slip an admin reviews) as the only other way to
   pay. Both create or update an order through the one function that is
@@ -65,7 +73,7 @@ what a production deploy needs on top of that.
 | Account | `/signup`, `/login`, `/consent/[token]` (parental consent), `/account`, `/account/orders`, `/account/orders/[reference]`, `/account/messages`, `/account/teach` (the application wizard) |
 | Buying a course | `/courses` (subject, hours, comment; Stripe or bank transfer) |
 | Teacher portal | `/teacher`, `/teacher/profile`, `/teacher/availability`, `/teacher/orders`, `/teacher/orders/[reference]`, `/teacher/messages`, `/teacher/earnings` |
-| Admin panel | `/admin`, `/admin/teachers` (applications), `/admin/subjects` (categories, courses, pricing), `/admin/orders` (assign a teacher and a time), `/admin/payments/transfers` (bank-transfer slip review), `/admin/payouts` (weekly batches, CSV export), `/admin/reports`, `/admin/conversations`, `/admin/users` (accounts, suspension), `/admin/settings/google` (the Calendar connection) |
+| Admin panel | `/admin`, `/admin/teachers` (applications), `/admin/subjects` (categories, courses, pricing), `/admin/orders` (assign a teacher and a time), `/admin/payments/transfers` (bank-transfer slip review), `/admin/payouts` (weekly batches, CSV export), `/admin/reports`, `/admin/conversations`, `/admin/users` (accounts, suspension), `/admin/staff` (administrators), `/admin/settings/google` (the Calendar connection), `/admin/login` |
 
 Every one of these is real, server-rendered, and backed by Postgres. There is
 no client-side database access anywhere: every write goes through a Server
@@ -137,9 +145,35 @@ locally. With no `DATABASE_URL` set the app still boots: `dbConfigured()`
 returns false and every persistence path becomes a logged no-op, so the
 marketing pages still render on a machine with no database at all.
 
+If something else already holds port 5432 - a machine with its own PostgreSQL
+installed natively is the usual reason - the database container fails to start
+rather than quietly moving elsewhere, because Docker cannot bind a port another
+process owns. Set `POSTGRES_HOST_PORT` in `.env` (Compose's own env file, and
+gitignored like every other one) and point `DATABASE_URL` in `.env.local` at
+the same port. Only the host-side mapping moves: the container still listens on
+5432, the named volume is untouched, and a machine that sets nothing - the VPS,
+a fresh clone - gets exactly the 5432 it always had. Leave the image at
+`postgres:16`; the volume was initialised by 16 and PostgreSQL refuses to start
+on a data directory written by a different major version.
+
+**A fresh clone has no administrator, and one cannot be made from a browser.**
+`/admin/login` checks a password against `admin_accounts`, which nothing on the
+public site can write to, so the panel stays shut until somebody with shell
+access runs:
+
+```bash
+npm run admin -- create --email you@example.com --name "Your Name"
+```
+
+which prints a generated password once. Every administrator after that is added
+from `/admin/staff` by one who is already signed in. This is the intended state
+of a new checkout rather than a broken install: a panel that let an anonymous
+visitor create the first administrator would be the broken one.
+
 Useful scripts:
 
 ```bash
+npm run admin -- list   # administrators; create, password, disable, enable too
 npm run seed:mock       # seed launch-content teacher profiles (deletable from /admin)
 npm run check:slots     # pure-function assertions over the teacher-availability engine
 npm run typecheck       # next typegen, then tsc --noEmit (use this, not bare tsc)
@@ -159,7 +193,8 @@ starting points:
 
 | Area | Where |
 | --- | --- |
-| Session, roles, the consent gate | `src/lib/session.ts` |
+| Session, roles, the consent gate | `src/lib/session.ts` (students and teachers) |
+| The administrator identity, separately | `src/lib/admin-auth.ts` (a second Better Auth instance over `admin_users`), `src/lib/admin-session.ts`, `src/lib/admin-staff-actions.ts`, `scripts/admin-account.ts` |
 | Regions and currency | `src/lib/regions.ts`, `src/lib/region-server.ts`, `src/lib/money.ts` |
 | Teacher applications, profiles | `src/lib/teacher-actions.ts`, `src/lib/teacher-queries.ts`, `src/lib/teachers.ts` |
 | Subjects, courses, teacher-subject assignment | `src/lib/subjects-queries.ts`, `src/lib/subjects-actions.ts`, `src/lib/teacher-subjects-queries.ts`, `src/lib/teacher-subjects-actions.ts` |

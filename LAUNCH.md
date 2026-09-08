@@ -27,6 +27,7 @@ pass rather than reading the whole file top to bottom.
 | `DATABASE_URL` | Everything that persists | Marketing pages render; nothing saves, nobody signs in |
 | `GEO_COUNTRY_HEADER` | Region detection | Falls back to `cf-ipcountry`, the header Cloudflare sets |
 | `BETTER_AUTH_SECRET` | Sessions | **Must be set in production.** Rotating it signs everyone out |
+| `ADMIN_BETTER_AUTH_SECRET` | The admin panel's own sessions (section 7.5) | Falls back to `BETTER_AUTH_SECRET`. Genuinely optional - the two instances' cookies have different names and their tokens live in different tables - but a separate one is strictly stronger, and rotating one then does not sign the other out |
 | `BETTER_AUTH_URL` | Auth routes' own origin | Falls back to `http://localhost:3000` |
 | `RESEND_API_KEY` | Sending real email | Emails print to the server console instead of sending |
 | `EMAIL_FROM` | The From address on every email | — |
@@ -407,7 +408,76 @@ same two-backups principle:
 2. **Restore both onto a spare machine once**, and open one teacher's
    application end to end, documents and all. An untested backup is a guess.
 
-### 7.5 A go-live checklist, in order
+### 7.5 The admin panel is a second application on one deployment
+
+S13 moved administrators out of the public `user` table into their own
+`admin_users` table behind a second Better Auth instance, and moved the panel
+into its own route group with its own root layout. One repository, one image,
+one container, one domain - and two applications inside it that share nothing
+but the Postgres pool. Three consequences an operator has to know:
+
+- **An administrator has no public account, and does not need one.** The
+  password that opens `/admin` signs nobody in to the main site, and a
+  student's session cannot open the panel: each instance looks a token up in a
+  table the other never reads, so the separation is structural rather than a
+  check somebody could forget to write. Promoting a person by setting a flag on
+  their student account is not a thing that exists any more; `user.is_admin` is
+  kept on the table as a record of who used to be one, and nothing reads it for
+  authorisation. Section 7.6's first-administrator step exists because of this.
+- **The panel has its own sign-in, at `/admin/login`, and its own session.**
+  Signing out of the site does not sign an administrator out of the panel. That
+  session lasts eight hours where the public one lasts thirty days,
+  deliberately: the panel is used in sittings, at a desk, and a forgotten open
+  tab is the realistic way an admin session gets used by somebody else. Because
+  the two cookies have different names, one browser can hold both sessions at
+  once, which is what makes `INTEGRATION.md` Part 4's "buy a course, then
+  schedule it" pass workable without a second browser profile.
+- **There is no admin auth endpoint on the internet to defend.** Sign-in and
+  sign-out are Server Actions; the admin instance's `basePath`,
+  `/api/admin-auth/...`, has no route handler mounted and answers 404. The only
+  publicly reachable door into the panel is the login page itself, which
+  throttles by address and by account.
+
+#### Serving it on `admin.example.com`, if the client asks
+
+The panel's URLs are `/admin/...` and stay that way. A route group is
+URL-transparent, so nothing about S13 changed an address, and a subdomain is
+therefore a convenience - a second site block in the `Caddyfile`, in front of
+the same container, beside the one the template already has:
+
+```caddyfile
+admin.example.com {
+	reverse_proxy app:3000
+
+	log {
+		output file /data/admin-access.log
+	}
+}
+```
+
+`your-domain.example`'s own block is unchanged, DNS for the subdomain has to
+point at this box before Caddy can get a certificate for it (exactly as for
+the apex), and no environment variable moves. What that block does **not** do
+is the part worth being plain about:
+
+- **It does not shorten the URLs.** The address is
+  `https://admin.example.com/admin/orders`; there is no `/orders` at the root
+  of that host. Rewriting the path in Caddy would put the app's own links,
+  redirects and the `?next=` on the sign-in page out of step with the browser's
+  address bar, so the honest version is the longer one.
+- **It does not hide the panel.** `https://<domain>/admin/...` still answers on
+  the main host. Making only one of the two serve it is a matcher in Caddy
+  refusing `/admin*` on the apex, not a code change - and note that
+  `/api/admin/google/callback` does not sit under `/admin` and must keep
+  answering on `NEXT_PUBLIC_SITE_URL`'s own host, because that exact string is
+  what is registered with Google (`INTEGRATION.md` Part 1).
+- **It does not carry a session across.** Neither auth instance sets a cookie
+  `domain`, so both cookies are host-scoped: an administrator signed in on
+  `admin.example.com` is signed out on `<domain>/admin`, and signing in there
+  is a second, independent session. That is tidy if the subdomain becomes the
+  one door everybody uses, and a surprise if they alternate between the two.
+
+### 7.6 A go-live checklist, in order
 
 1. Every key in section 1 is set for the correct sandbox/live mode.
 2. Every webhook in section 2 is registered against the real domain, not a
@@ -422,15 +492,35 @@ same two-backups principle:
 6. Migrations are applied (`docker compose --profile migrate run --rm migrate`)
    and the row counts look sane (`docker compose exec db psql -U postgres -d
    lemon -c "select count(*) from teacher_profiles;"`).
-7. Seeded mock teachers are deleted (section 5) once real applications exist,
+7. **The first administrator exists.** Nothing creates one, and no public
+   account opens the panel any more (section 7.5), so a freshly migrated
+   deployment has an admin panel nobody can sign in to - and every step below
+   this one that says "sign in as an admin" depends on it. Run it against the
+   `migrate` service, for the same reason the migrations themselves do: `tsx`,
+   which this script runs under, is a devDependency the pruned `app` image does
+   not carry.
+
+   ```bash
+   docker compose --profile migrate run --rm migrate \
+     npm run admin -- create --email you@example.com --name "Your Name"
+   ```
+
+   It prints a generated password once and never again. Sign in at
+   `https://<domain>/admin/login`, then add every other administrator from
+   `/admin/staff` rather than from a terminal; `npm run admin -- list` says who
+   exists. An administrator adopted from the old `user.is_admin` flag by
+   migration `0013_damp_selene.sql` is listed as `NO PASSWORD SET` and cannot
+   sign in until `npm run admin -- password --email ...` gives them one, because
+   no public password came across, on purpose.
+8. Seeded mock teachers are deleted (section 5) once real applications exist,
    or clearly acceptable to leave up a little longer if launch content is
    still wanted.
-8. `/privacy` and a real `/terms` reflect actual legal advice, not this
+9. `/privacy` and a real `/terms` reflect actual legal advice, not this
    codebase's placeholder text (section 4).
-9. The PayPal sandbox QA pass (section 3) is complete before
-   `PAYPAL_MODE=live`.
-10. The nightly backup cron (section 7.4) is installed and has run at least
+10. The PayPal sandbox QA pass (section 3) is complete before
+    `PAYPAL_MODE=live`.
+11. The nightly backup cron (section 7.4) is installed and has run at least
     once successfully, and the restore has been tested on a spare machine.
-11. `CRON_SECRET` and the system crontab (section 6) are in place if this
+12. `CRON_SECRET` and the system crontab (section 6) are in place if this
     deployment ever runs more than one `app` container; a single-container
     VPS can skip this and rely on the in-process scheduler.

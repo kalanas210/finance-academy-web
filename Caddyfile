@@ -29,3 +29,37 @@ your-domain.example {
 		output file /data/access.log
 	}
 }
+
+# Optional, and deliberately left off: a hostname of its own for the panel.
+#
+# The admin panel lives at /admin/... on whatever hostname reaches the app, so
+# nothing below is needed for it to work - it buys a shorter address and
+# nothing else. It stays commented out because the client has not asked for
+# the subdomain, and because turning it on changes something an administrator
+# has to know rather than only where they type.
+#
+# A session cookie is host-scoped. An administrator signed in at
+# your-domain.example is NOT signed in at admin.your-domain.example, and
+# signing in at the subdomain leaves the main domain's session exactly as it
+# was, so signing out of the one does not sign out the other. Whichever
+# hostname the panel was opened from is the one it has to be signed out of.
+#
+# BETTER_AUTH_URL stays the main origin either way. It is the origin Better
+# Auth builds its own URLs from, not a list of hostnames this app answers on,
+# and those URLs belong to the public site's sign-in routes, which students
+# reach at the main domain. The panel needs nothing pointed at the subdomain:
+# its sign-in is a Server Action running in process, not an HTTP endpoint -
+# there is no route handler mounted for the admin auth instance at all - so it
+# works on any hostname this container is served on.
+#
+# Before uncommenting: DNS for the subdomain has to point at this box, or Caddy
+# will keep failing to get a certificate for it, and the placeholder domain has
+# to be replaced here as well as above.
+#
+# admin.your-domain.example {
+# 	reverse_proxy app:3000
+#
+# 	log {
+# 		output file /data/admin-access.log
+# 	}
+# }

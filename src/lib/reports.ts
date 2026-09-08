@@ -4,7 +4,7 @@ import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 
 import { audit } from "@/lib/audit";
 import type { ChatRefusal } from "@/lib/chat/access";
-import { participationFor } from "@/lib/chat/access";
+import { asViewer, participationFor } from "@/lib/chat/access";
 import { notifyRemoved } from "@/lib/chat/notify";
 import { getDb, requireDb } from "@/lib/db";
 import { conversations, messages, reports, teacherProfiles, user as userTable } from "@/lib/db/schema";
@@ -279,13 +279,19 @@ export async function fileReport(input: {
 
     if (!row) return refuse("not_a_participant", "That message could not be found.", 404);
 
-    /* `isAdmin: false` on purpose. Reporting is a participant's act: an admin
-       reading a thread on the oversight screen is already holding the tools
-       this report would summon, and letting an observation there enter the
-       reporter column would blur "somebody complained" into "we looked". An
-       admin who is genuinely the student or teacher in the thread still passes,
-       because participation is tested before the admin fallback. */
-    const seat = await participationFor(row.conversationId, { id: input.user.id, isAdmin: false });
+    /* Not an admin, on purpose, and since S13 that is a fact rather than a
+       choice: `input.user` is a public account, administrators live in
+       `admin_users`, and `asViewer` is the one helper that says so - it exists
+       precisely so a public-site caller cannot accidentally hand the chat code
+       an observer. The reasoning it encodes has not changed and still governs
+       any admin-side reporting path somebody adds later. Reporting is a
+       participant's act: an admin reading a thread on the oversight screen is
+       already holding the tools this report would summon, and letting an
+       observation there enter the reporter column would blur "somebody
+       complained" into "we looked". A person who administers the platform AND
+       genuinely holds the student or teacher seat in this thread still passes,
+       on their own public account, because participation is tested on the id. */
+    const seat = await participationFor(row.conversationId, asViewer({ id: input.user.id }));
     if (!seat) return refuse("not_a_participant", "That message could not be found.", 404);
 
     messageId = row.id;
@@ -366,7 +372,13 @@ export async function fileReport(input: {
      user agent belong on the row the way they do for every other action a
      signed-in person takes. Only the cron sweeps pass request: "none". */
   await audit({
-    actorId: input.user.id,
+    /* The reporter, and `kind: "user"` because that is the only table they can
+       be in: this is the public-session path and S13 moved administrators to
+       `admin_users`. The pair matters here more than almost anywhere else in
+       the codebase - "who told us" is the first thing a safeguarding review
+       asks, and an id filed under the wrong kind resolves to a stranger or to
+       nobody at all. */
+    actor: { kind: "user", id: input.user.id },
     action: "report.received",
     entityType: "report",
     entityId: created.id,
@@ -411,13 +423,35 @@ export type TransitionReportResult = { ok: true } | { ok: false; message: string
  * told a child they were reported.
  */
 export async function transitionReport(input: {
-  admin: Pick<AuthUser, "id" | "isAdmin">;
+  /**
+   * The deciding administrator, as an id and nothing else.
+   *
+   * This was `Pick<AuthUser, "id" | "isAdmin">` with an `if (!input.admin.isAdmin)`
+   * refusal on the first line. Both are gone, because S13 moved administrators
+   * out of the public `user` table into `admin_users`: there is no `isAdmin`
+   * field on anything any more, so the guard would not compile, and if it did
+   * it would be a tautology - the value now arrives from `requireAdmin()`,
+   * which cannot return a non-admin.
+   *
+   * The gate did not weaken, it moved up and got stricter. It now lives in
+   * `requireAdmin()` (`src/lib/admin-session.ts`), called as the first line of
+   * `transitionReportAction` in `src/lib/report-actions.ts`, which is the only
+   * caller: it resolves a session against `admin_sessions`, a table no public
+   * signup can ever put a row in, and redirects to the panel's own sign-in when
+   * there is none. What used to be "is this account's flag set" is now "is this
+   * a session of the separate administrator instance at all". Keeping a second
+   * copy of the check here would be a second chance to get it wrong, which is
+   * the argument this file already makes about the transition table.
+   *
+   * `handled_by` on `reports` is a foreign key to `admin_users`, so an id from
+   * anywhere else fails at the database rather than quietly writing a
+   * safeguarding decision under a name that resolves to nobody.
+   */
+  admin: { id: string };
   reportId: string;
   to: ReportState;
   outcome?: string;
 }): Promise<TransitionReportResult> {
-  if (!input.admin.isAdmin) return { ok: false, message: "That is not something you can do." };
-
   const db = requireDb();
 
   if (!isUuid(input.reportId)) return { ok: false, message: "That report no longer exists." };
@@ -561,7 +595,13 @@ export async function transitionReport(input: {
   }
 
   await audit({
-    actorId: input.admin.id,
+    /* `kind: "admin"`, and this one is the whole reason the audit actor grew a
+       kind at all. The id came from `requireAdmin()`, so it names a row in
+       `admin_users`; filing it as a `user` would send a later reviewer to the
+       public table, where it matches nothing, or worse matches an unrelated
+       student who happens to share the id space. This row is the record of who
+       took a child's message down. */
+    actor: { kind: "admin", id: input.admin.id },
     action: TRANSITION_ACTIONS[to],
     entityType: "report",
     entityId: row.id,

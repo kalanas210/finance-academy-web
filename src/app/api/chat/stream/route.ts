@@ -1,3 +1,4 @@
+import { asViewer } from "@/lib/chat/access";
 import { subscribeChat } from "@/lib/chat/bus";
 import {
   CHAT_SCOPE_REFRESH_MS,
@@ -78,9 +79,18 @@ export async function GET(request: Request): Promise<Response> {
   /* Resolved BEFORE the stream opens, and never again from a session helper.
      `getSession` reads `headers()` outside its own try/catch on purpose, and
      calling it once the response has been committed is asking for a throw in a
-     place nothing can report it. Only this plain object crosses into the
-     closures below. */
-  let scope: ChatScope = await conversationIdsForViewer(user);
+     place nothing can report it. Only these two plain objects cross into the
+     closures below.
+
+     `asViewer`, and the viewer rather than the session is what the refresh
+     below re-reads, because this is the PUBLIC session and since S13 a public
+     account cannot be an administrator: they are rows in `admin_users` behind a
+     separate Better Auth instance. `conversationIdsForViewer` therefore can no
+     longer answer `{ admin: true }` on this route, so the membership test
+     further down is the only branch a stream opened here can take - the
+     stricter of the two, and the one this whole file exists to enforce. */
+  const viewer = asViewer(user);
+  let scope: ChatScope = await conversationIdsForViewer(viewer);
 
   const encoder = new TextEncoder();
   let teardown: () => void = () => {};
@@ -147,7 +157,7 @@ export async function GET(request: Request): Promise<Response> {
       heartbeat = setInterval(() => write(": ping\n\n"), SSE_HEARTBEAT_MS);
 
       refresh = setInterval(() => {
-        conversationIdsForViewer(user)
+        conversationIdsForViewer(viewer)
           .then((next) => {
             scope = next;
           })

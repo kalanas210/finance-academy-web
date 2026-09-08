@@ -35,6 +35,17 @@ import type { ActionState } from "@/lib/teacher-actions";
  * already `"use server"` and every export in a `"use server"` module becomes a
  * network-callable endpoint, so keeping availability here means the admin
  * decisions living there do not grow a wider surface alongside it.
+ *
+ * Every audit row this file writes names the teacher, `actor: { kind: "user" }`,
+ * and that is the only kind it can honestly write. S13 moved administrators out
+ * of `user` into `admin_users`, so `audit_log.actor_id` now carries ids from two
+ * tables and `actor_kind` is the only thing that says which. `ownProfile()`
+ * resolves its user from the public session and refuses anyone without an
+ * approved teacher profile of their own, so the id below is always a `user` row.
+ * Filing it as `kind: "admin"` would point a reviewer at `admin_users`, where it
+ * resolves to nobody, and would turn "a teacher changed their own hours" into
+ * "the platform changed a teacher's hours" - which is a different claim about a
+ * calendar that decides when a child can be booked.
  */
 
 /** A teacher with sixty separate windows in one week is a broken form, not a schedule. */
@@ -214,7 +225,7 @@ export async function saveAvailabilityAction(
   });
 
   await audit({
-    actorId: user.id,
+    actor: { kind: "user", id: user.id },
     action: "availability.updated",
     entityType: "teacher_profile",
     entityId: profile.id,
@@ -289,7 +300,7 @@ export async function saveBookingPolicyAction(
     .where(eq(teacherProfiles.id, profile.id));
 
   await audit({
-    actorId: user.id,
+    actor: { kind: "user", id: user.id },
     action: "availability.policy_updated",
     entityType: "teacher_profile",
     entityId: profile.id,
@@ -420,7 +431,7 @@ export async function addAvailabilityExceptionAction(
   });
 
   await audit({
-    actorId: user.id,
+    actor: { kind: "user", id: user.id },
     action: "availability.updated",
     entityType: "teacher_profile",
     entityId: profile.id,
@@ -467,7 +478,7 @@ export async function deleteAvailabilityExceptionAction(form: FormData): Promise
   if (deleted.length === 0) return;
 
   await audit({
-    actorId: user.id,
+    actor: { kind: "user", id: user.id },
     action: "availability.updated",
     entityType: "teacher_profile",
     entityId: profile.id,

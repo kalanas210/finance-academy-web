@@ -56,6 +56,18 @@ import type { Currency } from "@/lib/regions";
  * is the only place a teacher's share of a batch is recorded, and the CSV
  * builders below turn a batch's rows into one line per teacher, not one line
  * per lesson.
+ *
+ * Third, added by S13: every `audit()` call in this file writes
+ * `actor: { kind: "admin", id: input.actorId }`. The four functions that take
+ * an `actorId` are only ever reached from behind the admin session -
+ * `src/lib/payout-actions.ts` feeds all but one of them straight from
+ * `requireAdmin()`, and `payout_batches.paid_by` is a foreign key to
+ * `admin_users`, so an id that was anything else would already be failing at
+ * the database. The parameter keeps its name: renaming it to `adminId` would
+ * touch every caller for no gain, and the kind is not something a caller gets
+ * to choose here. It is spelled out at each call rather than defaulted in
+ * `audit()`, because a default is exactly how "an admin exported every
+ * teacher's bank details" would one day become "a student did".
  */
 
 /**
@@ -552,7 +564,7 @@ export async function createWeeklyPayoutBatches(input: {
         .where(inArray(ledgerEntries.id, claimedIds));
 
       await audit({
-        actorId: input.actorId,
+        actor: { kind: "admin", id: input.actorId },
         action: "payout.batch_created",
         entityType: "payout_batch",
         entityId: created.id,
@@ -811,7 +823,7 @@ export async function exportPayoutBatchCsv(input: {
   }
 
   await audit({
-    actorId: input.actorId,
+    actor: { kind: "admin", id: input.actorId },
     action: "payout.batch_exported",
     entityType: "payout_batch",
     entityId: input.batchId,
@@ -851,7 +863,7 @@ export async function markPayoutBatchPaid(input: {
   if (!updated) return { ok: false, error: "already_paid" };
 
   await audit({
-    actorId: input.actorId,
+    actor: { kind: "admin", id: input.actorId },
     action: "payout.batch_paid",
     entityType: "payout_batch",
     entityId: input.batchId,
@@ -895,7 +907,7 @@ export async function cancelPayoutBatch(input: {
       .where(eq(ledgerEntries.payoutBatchId, input.batchId));
 
     await audit({
-      actorId: input.actorId,
+      actor: { kind: "admin", id: input.actorId },
       action: "payout.batch_cancelled",
       entityType: "payout_batch",
       entityId: input.batchId,

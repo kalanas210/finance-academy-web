@@ -4,7 +4,12 @@ import { and, asc, desc, eq, inArray, or, sql, type SQL, type SQLWrapper } from 
 
 import type { AuthUser } from "@/lib/auth";
 import { isValidTimezone } from "@/lib/booking/timezones";
-import { participationFor, teacherTakenDown, type ChatViewerRole } from "@/lib/chat/access";
+import {
+  participationFor,
+  teacherTakenDown,
+  type ChatViewer,
+  type ChatViewerRole,
+} from "@/lib/chat/access";
 import { getDb } from "@/lib/db";
 import {
   conversations,
@@ -275,7 +280,7 @@ export async function conversationsForTeacher(
  */
 export async function threadForViewer(
   conversationId: string,
-  user: Pick<AuthUser, "id" | "isAdmin">,
+  user: ChatViewer,
 ): Promise<ThreadView | null> {
   const db = getDb();
   if (!db) return null;
@@ -511,7 +516,7 @@ export async function unreadTotalsForUser(
  * grows with the table and is re-run twice a minute per open admin tab.
  */
 export async function conversationIdsForViewer(
-  user: Pick<AuthUser, "id" | "isAdmin">,
+  user: ChatViewer,
 ): Promise<ChatScope> {
   if (user.isAdmin) return { admin: true };
 

@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { audit } from "@/lib/audit";
 import { requireDb } from "@/lib/db";
 import { user as userTable } from "@/lib/db/schema";
-import { requireAdmin } from "@/lib/session";
+import { requireAdmin } from "@/lib/admin-session";
 import type { ActionState } from "@/lib/teacher-actions";
 
 /**
@@ -46,13 +46,20 @@ export async function suspendUserAction(_prev: ActionState, form: FormData): Pro
   const [target] = await db.select().from(userTable).where(eq(userTable.id, userId)).limit(1);
   if (!target) return { error: "That account no longer exists." };
 
-  /* An admin role is a decision another admin made deliberately; taking it
-     away from here, with a reason field meant for an ordinary account, would
-     be the wrong tool for that decision. Removing the admin flag first, by
-     hand, keeps the two decisions from being made in one accidental click. */
-  if (target.isAdmin) {
-    return { error: "An admin account cannot be suspended from here. Remove the admin role first." };
-  }
+  /* A guard used to sit here refusing any target whose `user.is_admin` was
+     set, on the reasoning that suspending an admin from a screen meant for
+     ordinary accounts was the wrong tool for that decision. It is gone because
+     the risk it protected against is gone: S13 moved administrators out of the
+     public `user` table into `admin_users`, behind their own Better Auth
+     instance and their own cookie, and nothing in the panel reads
+     `user.is_admin` for authorisation any more. Suspending a public account can
+     therefore no longer lock anybody out of /admin; it does exactly what the
+     button says, which is stop that person booking, chatting and joining
+     lessons. Kept, it would refuse a genuine safeguarding suspension on the
+     strength of a column that means nothing now, and the accounts it would
+     refuse are precisely the historical ones that still carry the stale flag.
+     If admin accounts ever need protecting from this screen again, the check
+     belongs against `admin_users`, not against a column on `user`. */
   if (target.id === admin.id) return { error: "You cannot suspend your own account." };
   if (target.status === "suspended") return { error: "That account is already suspended." };
 
@@ -62,7 +69,7 @@ export async function suspendUserAction(_prev: ActionState, form: FormData): Pro
     .where(eq(userTable.id, userId));
 
   await audit({
-    actorId: admin.id,
+    actor: { kind: "admin", id: admin.id },
     action: "user.suspended",
     entityType: "user",
     entityId: userId,
@@ -104,7 +111,7 @@ export async function reactivateUserAction(_prev: ActionState, form: FormData): 
     .where(eq(userTable.id, userId));
 
   await audit({
-    actorId: admin.id,
+    actor: { kind: "admin", id: admin.id },
     action: "user.reactivated",
     entityType: "user",
     entityId: userId,

@@ -5,9 +5,13 @@ import { site } from "@/lib/site";
 /* `/book` is gone: next.config.ts 308s it to /teachers, and a sitemap should
    only ever list the destination of a redirect, never the redirect itself.
    /teachers takes over as the page every conversion path now points at, so it
-   carries the weight /book used to. /checkout and /account are deliberately
-   absent: both require a signed-in student and neither has anything for a
-   crawler to index. */
+   carries the weight /book used to. /account is deliberately absent: it
+   requires a signed-in student and has nothing for a crawler to index. It also
+   named /checkout until S13; that route was deleted outright in S12, and a
+   comment explaining the absence of something that does not exist reads as
+   though it might. The same judgement is now enforced a layer earlier too -
+   robots.ts disallows /account and /admin, so a crawler is asked not to fetch
+   them at all rather than only not to list them here. */
 const routes = [
   "",
   "/about",

@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 
-import { requireAdmin, requireUser } from "@/lib/session";
+import { requireAdmin } from "@/lib/admin-session";
+import { requireUser } from "@/lib/session";
 import {
   cancelPayoutBatch,
   createWeeklyPayoutBatches,

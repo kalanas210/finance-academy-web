@@ -61,11 +61,19 @@ export async function requireUser(returnTo?: string): Promise<AuthUser> {
   return user;
 }
 
-export async function requireAdmin(returnTo?: string): Promise<AuthUser> {
-  const user = await requireUser(returnTo);
-  if (!user.isAdmin) redirect("/account");
-  return user;
-}
+/**
+ * There is no requireAdmin here any more.
+ *
+ * It used to be requireUser() plus a `user.isAdmin` check, which meant the
+ * whole admin panel hung off a boolean on a public account: anyone who could
+ * get that flag set, or who held a session belonging to someone who had it,
+ * was an administrator. S13 replaced it with a separate identity in
+ * `admin_users`, a separate Better Auth instance and a separate cookie. The
+ * replacement is `requireAdmin` in src/lib/admin-session.ts.
+ *
+ * Do not add one back here. A helper in this module reads the PUBLIC session,
+ * and an admin gate that reads the public session is the door that was closed.
+ */
 
 /**
  * The consent gate.

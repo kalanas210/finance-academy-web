@@ -85,6 +85,20 @@
       "when": 1788588248547,
       "tag": "0011_chubby_meltdown",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1788629523385,
+      "tag": "0012_panoramic_zodiak",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1788633932295,
+      "tag": "0013_damp_selene",
+      "breakpoints": true
     }
   ]
 }

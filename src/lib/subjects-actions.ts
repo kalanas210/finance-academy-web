@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { requireDb } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { courses, subjectCategories } from "@/lib/db/schema";
-import { requireAdmin } from "@/lib/session";
+import { requireAdmin } from "@/lib/admin-session";
 import { isUuid } from "@/lib/teacher-queries";
 import { slugify } from "@/lib/teachers";
 
@@ -108,7 +108,7 @@ export async function saveCategoryAction(
   }
 
   await audit({
-    actorId: admin.id,
+    actor: { kind: "admin", id: admin.id },
     action: "subject_category.saved",
     entityType: "subject_category",
     entityId: id,
@@ -200,7 +200,7 @@ export async function saveCourseAction(
   }
 
   await audit({
-    actorId: admin.id,
+    actor: { kind: "admin", id: admin.id },
     action: "course.saved",
     entityType: "course",
     entityId: id,
