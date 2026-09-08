@@ -28,13 +28,50 @@ const globalForDb = globalThis as unknown as {
   __lemonDb?: ReturnType<typeof buildDb>;
 };
 
+/**
+ * True when this process is one of Vercel's short-lived function instances
+ * rather than the long-lived VPS container this app is actually deployed on.
+ *
+ * `VERCEL` is set to `"1"` by Vercel's own runtime; nothing else sets it, and
+ * off Vercel every branch below keeps the exact numbers the VPS has always
+ * run with. It exists because the client demo is hosted there (see
+ * DEPLOY-VERCEL.md) and two of postgres.js's defaults are wrong for that
+ * shape of process in ways that only show up under load.
+ */
+const SERVERLESS = process.env.VERCEL === "1";
+
+/**
+ * True when DATABASE_URL points at a connection POOLER (PgBouncer or
+ * equivalent) rather than at Postgres itself.
+ *
+ * Neon's pooled endpoint is `...-pooler.<region>.aws.neon.tech`, and Supabase
+ * and PgBouncer generally advertise themselves with `pgbouncer=true`. Both
+ * run in transaction mode, where a client gets a different backend for every
+ * statement, so a named prepared statement created on one is simply not there
+ * on the next and postgres.js fails with `prepared statement "s1" does not
+ * exist` on the SECOND query of a session rather than the first. That is what
+ * makes this worth detecting from the URL instead of leaving to an env var
+ * somebody has to remember: the failure looks intermittent.
+ */
+function isPooled(url: string) {
+  return url.includes("-pooler.") || url.includes("pgbouncer=true");
+}
+
 function client() {
   if (!globalForDb.__lemonPg) {
-    globalForDb.__lemonPg = postgres(process.env.DATABASE_URL ?? LOCAL_URL, {
-      max: 10,
-      /* The app talks to Postgres directly, not through a transaction pooler,
-         so prepared statements stay on. */
-      prepare: true,
+    const url = process.env.DATABASE_URL ?? LOCAL_URL;
+    globalForDb.__lemonPg = postgres(url, {
+      /* One long-lived process can hold ten connections and reuse them. A
+         hundred concurrent function instances each holding ten cannot: the
+         free Neon and Supabase tiers cap total connections well below that,
+         and the failure is `too many clients already` on a page load rather
+         than anything gradual. A serverless instance handles one request at a
+         time, so one connection is all it can use anyway. */
+      max: SERVERLESS ? 1 : 10,
+      /* Prepared statements stay on when the app talks to Postgres directly,
+         which is what the VPS does and what a direct Neon endpoint is too.
+         See `isPooled` for why a transaction pooler cannot have them. */
+      prepare: !isPooled(url),
     });
   }
   return globalForDb.__lemonPg;

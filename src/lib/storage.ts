@@ -25,10 +25,32 @@ import path from "node:path";
 
 export type StorageArea = "private" | "public";
 
-/** Where the two areas live, relative to the app root. */
+/**
+ * The directory the two areas live under.
+ *
+ * `web/var/` on the VPS and in development, which is what every comment in
+ * this file describes and what `.gitignore` and LAUNCH.md's backup section
+ * both name. `STORAGE_ROOT` overrides it, and there is exactly one reason it
+ * exists: a Vercel function's own filesystem is read-only apart from `/tmp`,
+ * so `put()` would throw `EROFS` the first time anybody uploaded a document
+ * or a bank transfer slip. Set to `/tmp/lemon-storage` there (DEPLOY-VERCEL.md
+ * does it), an upload succeeds and the flow can be demonstrated.
+ *
+ * What that does NOT give you is storage. `/tmp` belongs to one function
+ * instance and is gone when it is recycled, so a file written by one request
+ * may simply not be there for the next, and the row in `bank_transfer_slips`
+ * or `teacher_documents` will outlive it. `open()` already answers null for a
+ * file that is gone (the comment above it says so, for the backup-restore
+ * case), so the failure is a 404 on the viewer route rather than a crash.
+ * A real deployment gets a real bucket: this file is the one place that has
+ * to change, which is the whole reason it exists.
+ */
+const STORAGE_ROOT = process.env.STORAGE_ROOT ?? path.join(process.cwd(), "var");
+
+/** Where the two areas live, relative to the storage root. */
 const ROOTS: Record<StorageArea, string> = {
-  private: path.join(process.cwd(), "var", "uploads"),
-  public: path.join(process.cwd(), "var", "public-uploads"),
+  private: path.join(STORAGE_ROOT, "uploads"),
+  public: path.join(STORAGE_ROOT, "public-uploads"),
 };
 
 export type StoredFile = {
